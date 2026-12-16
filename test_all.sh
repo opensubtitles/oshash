@@ -41,6 +41,15 @@ rm -rf "$GUARDS"
 python3 "$SCRIPT_DIR/test-data/generate_guard_vectors.py"
 TEST_VECTORS+=("$GUARDS/almost.bin|0100000000100001|almost.bin (1 MB, a single non-zero byte in each chunk)")
 
+# A symlink to breakdance.avi whose name is hostile to the shell. Some ports call
+# stat/head/tail: the name must be quoted, and the link followed. If any part of
+# it is run as a command, the file named by INJECTED appears and the test fails.
+INJECTED="$PWD/OSHASH-INJECTED"
+rm -f "$INJECTED"
+HOSTILE="$GUARDS/it's \"a\" \$(touch OSHASH-INJECTED) ' ; touch OSHASH-INJECTED ; ' \\ [1080p]* 100%.avi"
+ln -s "$SCRIPT_DIR/public/downloads/breakdance.avi" "$HOSTILE"
+TEST_VECTORS+=("$HOSTILE|8e245d9679d31e12|hostile-name.avi (symlink, quotes and shell commands in its name)")
+
 # Files every implementation must refuse: non-zero exit, the right error, and no
 # hash on stdout. Format: "file|regex the error must match|label"
 REJECT_VECTORS=(
@@ -170,8 +179,7 @@ run_test() {
     # Build step
     if [ -n "$build_cmd" ]; then
         local build_output
-        build_output=$(eval "$build_cmd" 2>&1)
-        if [ $? -ne 0 ]; then
+        if ! build_output=$(eval "$build_cmd" 2>&1); then
             printf "${RED}FAIL${NC} (build error)\n"
             FAIL=$((FAIL + 1))
             RESULTS+=("FAIL|$name|-|-|-|Build error: $(echo "$build_output" | head -3)")
@@ -213,7 +221,7 @@ run_test() {
             t0=$(date +%s.%N)
             set +e   # a failing run must be recorded as FAIL, not abort the suite
             "$TIME_BIN" -f '%P|%M' -o "$tmp_time" \
-                timeout "$timeout_sec" bash -c "$run_cmd \"$file\"" </dev/null >"$tmp_out" 2>"$tmp_stderr"
+                timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null >"$tmp_out" 2>"$tmp_stderr"
             exit_code=$?
             set -e
             t1=$(date +%s.%N)
@@ -225,8 +233,8 @@ run_test() {
             fi
             rm -f "$tmp_time" "$tmp_out"
         else
-            result=$(set -o pipefail; timeout "$timeout_sec" bash -c "$run_cmd \"$file\"" </dev/null 2>"$tmp_stderr" | tr -d '[:space:]')
-            exit_code=$?
+            exit_code=0   # `||` keeps set -e from aborting the suite on a failure
+            result=$(set -o pipefail; timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null 2>"$tmp_stderr" | tr -d '[:space:]') || exit_code=$?
         fi
         stderr_out=$(cat "$tmp_stderr")
         rm -f "$tmp_stderr"
@@ -248,6 +256,14 @@ run_test() {
         fi
     done
 
+    if [ -e "$INJECTED" ]; then
+        rm -f "$INJECTED"
+        printf "${RED}%-7s${NC}(ran a command from the file name)\n" "FAIL"
+        FAIL=$((FAIL + 1))
+        RESULTS+=("FAIL|$name|-|-|-|ran a command from the file name")
+        return
+    fi
+
     # Unsafe files must be refused, and for the right reason: a crash or timeout
     # that never prints the expected error does not count.
     for vec in "${REJECT_VECTORS[@]}"; do
@@ -255,7 +271,7 @@ run_test() {
         short="${file##*/}"
         tmp_stderr=$(mktemp)
         exit_code=0
-        result=$(timeout "$timeout_sec" bash -c "$run_cmd \"$file\"" </dev/null 2>"$tmp_stderr") || exit_code=$?
+        result=$(timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null 2>"$tmp_stderr") || exit_code=$?
         stderr_out=$(cat "$tmp_stderr")
         rm -f "$tmp_stderr"
 

@@ -41,7 +41,11 @@
        01 WS-LAST-NAME   PIC X(32).
        01 WS-SIZE-NAME   PIC X(32).
        01 WS-ERROR       PIC X(72).
-       01 WS-CMD         PIC X(4200).
+       01 WS-CMD         PIC X(16500).
+       01 WS-QUOTED      PIC X(16400).
+       01 WS-QPTR        PIC 9(5) VALUE 1.
+       01 WS-PATH-LEN    PIC 9(5).
+       01 K              PIC 9(5).
        01 WS-FS          PIC XX.
        01 WS-EOF         PIC X VALUE "N".
        01 WS-HASH        PIC 9(18) COMP-5 VALUE 0.
@@ -69,6 +73,24 @@
                STOP RUN
            END-IF
 
+      *    quote the path for the shell, so that no file name can be run
+      *    as a command: wrap it in '...' and turn each ' into '\''
+           COMPUTE WS-PATH-LEN =
+               FUNCTION LENGTH(FUNCTION TRIM(WS-PATH TRAILING))
+           STRING "'" DELIMITED BY SIZE
+               INTO WS-QUOTED WITH POINTER WS-QPTR
+           PERFORM VARYING K FROM 1 BY 1 UNTIL K > WS-PATH-LEN
+               IF WS-PATH(K:1) = "'"
+                   STRING "'\''" DELIMITED BY SIZE
+                       INTO WS-QUOTED WITH POINTER WS-QPTR
+               ELSE
+                   STRING WS-PATH(K:1) DELIMITED BY SIZE
+                       INTO WS-QUOTED WITH POINTER WS-QPTR
+               END-IF
+           END-PERFORM
+           STRING "'" DELIMITED BY SIZE
+               INTO WS-QUOTED WITH POINTER WS-QPTR
+
            CALL "mkdtemp" USING WS-TMP-Z RETURNING WS-TMP-PTR
            IF WS-TMP-PTR = NULL
                DISPLAY "Cannot create a temporary directory"
@@ -83,22 +105,22 @@
       *    NB: clear WS-CMD before each STRING — STRING leaves trailing bytes,
       *    and a shorter command would otherwise inherit the previous one's tail.
            MOVE SPACES TO WS-CMD
-           STRING "stat -L -c%s '" DELIMITED BY SIZE
-                  FUNCTION TRIM(WS-PATH) DELIMITED BY SIZE
-                  "' > " WS-SIZE-NAME DELIMITED BY SIZE
+           STRING "stat -L -c%s -- " DELIMITED BY SIZE
+                  WS-QUOTED(1:WS-QPTR - 1) DELIMITED BY SIZE
+                  " > " WS-SIZE-NAME DELIMITED BY SIZE
                   INTO WS-CMD
            CALL "SYSTEM" USING WS-CMD
            MOVE SPACES TO WS-CMD
-           STRING "dd if='" DELIMITED BY SIZE
-                  FUNCTION TRIM(WS-PATH) DELIMITED BY SIZE
-                  "' bs=65536 count=1 2>/dev/null > " WS-FIRST-NAME
+           STRING "dd if=" DELIMITED BY SIZE
+                  WS-QUOTED(1:WS-QPTR - 1) DELIMITED BY SIZE
+                  " bs=65536 count=1 2>/dev/null > " WS-FIRST-NAME
                   DELIMITED BY SIZE
                   INTO WS-CMD
            CALL "SYSTEM" USING WS-CMD
            MOVE SPACES TO WS-CMD
-           STRING "tail -c 65536 '" DELIMITED BY SIZE
-                  FUNCTION TRIM(WS-PATH) DELIMITED BY SIZE
-                  "' > " WS-LAST-NAME DELIMITED BY SIZE
+           STRING "tail -c 65536 -- " DELIMITED BY SIZE
+                  WS-QUOTED(1:WS-QPTR - 1) DELIMITED BY SIZE
+                  " > " WS-LAST-NAME DELIMITED BY SIZE
                   INTO WS-CMD
            CALL "SYSTEM" USING WS-CMD
 

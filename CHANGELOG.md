@@ -37,8 +37,19 @@ is refused too.
 - Every implementation is tested against files it must refuse, and the suite
   fails if a source file does not carry the current version.
 
+### Security
+
+- AWK, R, Standard ML, COBOL, Algol 68, Prolog and Rexx passed the file name to a
+  shell without quoting it. A crafted name could run commands, and ordinary names
+  with an apostrophe or `$` failed. Names are now quoted, and every implementation
+  is tested with a hostile one.
+
 ### Fixed
 
+- Common Lisp failed on names containing `[`, `*` or `\`, such as `[1080p]`.
+- A failing implementation could abort the whole test suite instead of being
+  reported.
+- AWK and R read the size of a symbolic link instead of the file it points to.
 - COBOL, Prolog, Rexx and Algol 68 used fixed file names in `/tmp`, so two runs at
   the same time could mix their data and print a wrong hash. Each run now uses a
   private temporary directory, or pipes in Prolog.

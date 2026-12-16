@@ -21,7 +21,8 @@ an error on a short read."
                 (return total)))
 
 (defun compute-hash (path)
-  (with-open-file (in path :element-type '(unsigned-byte 8))
+  (with-open-file (in (sb-ext:native-pathname path) ; no wildcards: [ ] * \
+                   :element-type '(unsigned-byte 8))
     (let* ((len (file-length in))
            (hash len))
       (when (< len (* 2 65536))

@@ -21,6 +21,16 @@ END;
 
 STRING tmp := "";   CO private to this run; removed by cleanup CO
 
+CO quote a string for the shell, so that no file name can be run as a command CO
+PROC shell quote = (STRING s) STRING:
+BEGIN
+   STRING r := "'";
+   FOR i FROM LWB s TO UPB s DO
+      IF s[i] = "'" THEN r +:= "'\''" ELSE r +:= s[i] FI
+   OD;
+   r + "'"
+END;
+
 PROC cleanup = VOID:
    IF tmp /= "" THEN VOID(system("rm -rf '" + tmp + "'")); tmp := "" FI;
 
@@ -65,15 +75,16 @@ END;
 
 BEGIN
    STRING path = argv(argc);
+   STRING quoted = shell quote(path);
    STRING dir;
    VOID(execve output("/bin/sh", ("sh", "-c", "printf %s $(mktemp -d)"), "", dir));
    IF dir = "" THEN
       fail("Cannot create a temporary directory")
    FI;
    tmp := dir;
-   VOID(system("head -c 65536 '" + path + "' | od -An -v -t u1 -w1 > '" + tmp + "/first'"));
-   VOID(system("tail -c 65536 '" + path + "' | od -An -v -t u1 -w1 > '" + tmp + "/last'"));
-   VOID(system("stat -L -c%s '" + path + "' > '" + tmp + "/size'"));
+   VOID(system("head -c 65536 -- " + quoted + " | od -An -v -t u1 -w1 > '" + tmp + "/first'"));
+   VOID(system("tail -c 65536 -- " + quoted + " | od -An -v -t u1 -w1 > '" + tmp + "/last'"));
+   VOID(system("stat -L -c%s -- " + quoted + " > '" + tmp + "/size'"));
 
    FILE sf;
    open(sf, tmp + "/size", stand in channel);

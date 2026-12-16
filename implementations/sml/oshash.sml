@@ -22,6 +22,10 @@ fun sumVec v =
       else loop (i + 8, Word64.+ (acc, word i))
   in loop (0, 0w0) end
 
+(* Quote a string for the shell, so that no file name can be run as a command. *)
+fun shellQuote s =
+  "'" ^ String.translate (fn #"'" => "'\\''" | c => str c) s ^ "'"
+
 fun fail message =
   (TextIO.output (TextIO.stdErr, message ^ "\n");
    OS.Process.exit OS.Process.failure)
@@ -54,7 +58,7 @@ fun main () =
         val _ = BinIO.closeIn s1
         (* last 64 KB via tail, into a temp file we then read sequentially *)
         val tmp = OS.FileSys.tmpName ()
-        val _ = OS.Process.system ("tail -c " ^ Int.toString chunk ^ " '" ^ path ^ "' > " ^ tmp)
+        val _ = OS.Process.system ("tail -c " ^ Int.toString chunk ^ " -- " ^ shellQuote path ^ " > " ^ tmp)
         val s2 = BinIO.openIn tmp
         val last = BinIO.inputAll s2
         val _ = BinIO.closeIn s2

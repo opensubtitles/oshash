@@ -25,7 +25,7 @@ compute_hash <- function(filepath) {
   # Seed hi/lo from the size as exact hex (file.info()$size is a double and
   # loses precision past 2^53; shell printf renders the full uint64). Each
   # 8-hex half is < 2^32, exact in a double.
-  sizehex <- system(paste0("printf '%016x' \"$(stat -c%s '", filepath, "')\""),
+  sizehex <- system(paste0("printf '%016x' \"$(stat -L -c%s -- ", shQuote(filepath), ")\""),
                     intern = TRUE)
   phex <- function(h) {
     v <- 0

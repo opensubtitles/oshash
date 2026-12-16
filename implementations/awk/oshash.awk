@@ -26,6 +26,14 @@ function hexval(s,    i, d, v) {
     return v
 }
 
+# Quote a string for the shell, so that no file name can be run as a command.
+function shquote(s,    parts, n, i, out) {
+    n = split(s, parts, "'")
+    out = parts[1]
+    for (i = 2; i <= n; i++) out = out "'\\''" parts[i]
+    return "'" out "'"
+}
+
 function fail(message) {
     print message > "/dev/stderr"
     exit 1
@@ -59,8 +67,10 @@ BEGIN {
         exit 1
     }
 
+    quoted = shquote(file)
+
     # File size as 16 exact hex digits (shell printf handles the full uint64).
-    cmd = "printf '%016x' \"$(stat -c%s '" file "')\""
+    cmd = "printf '%016x' \"$(stat -L -c%s -- " quoted ")\""
     cmd | getline sizehex
     close(cmd)
     szword[3] = hexval(substr(sizehex, 1, 4))
@@ -72,8 +82,8 @@ BEGIN {
     add64(hash, szword)
 
     # First and last 64 KB via head/tail (no large byte offsets to mishandle).
-    sum_region("head -c 65536 '" file "' | od -An -v -t u1 -w8", hash)
-    sum_region("tail -c 65536 '" file "' | od -An -v -t u1 -w8", hash)
+    sum_region("head -c 65536 -- " quoted " | od -An -v -t u1 -w8", hash)
+    sum_region("tail -c 65536 -- " quoted " | od -An -v -t u1 -w8", hash)
 
     # Both chunks summed to zero: the file has a size but no contents.
     if (hash[0] == szword[0] && hash[1] == szword[1] &&

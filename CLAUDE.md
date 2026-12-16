@@ -61,6 +61,9 @@ python3 implementations/python/oshash.py test-data/testfile.bin
   `chunk[8:] == chunk[:-8]`. `test-data/generate_guard_vectors.py` builds the
   files; `almost.bin` (`0100000000100001`) must still hash. The unpacked
   `dummy.rar` ends in 4 GB of zeros, so it must now be refused.
+- **Hostile file names** — ports that shell out (`stat`/`head`/`tail`) must quote
+  the path and use `stat -L`. The suite hashes a symlink whose name contains
+  quotes, `$(...)`, `;`, a backslash and brackets, and fails if any of it runs.
 - **64-bit size / overflow** — `file_size` is added mod 2^64, decomposed across
   four 16-bit words by some ports. The 5 GB `large.bin` (`8e245d97a3141356`) exercises bits
   past 2^32; all 55 ports also reproduce multi-petabyte sizes correctly (checked

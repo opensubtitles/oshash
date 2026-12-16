@@ -11,13 +11,16 @@ mask = 2 ** 64
 
 /* charin/query-size truncate large offsets to 32 bits, so the size and the
    two 64 KB chunks come from stat/head/tail (the shell-out the Bash/AWK ports use). */
+/* quoted for the shell, so that no file name can be run as a command */
+quoted = "'" || changestr("'", path, "'\''") || "'"
+
 tmp = ''
 address system 'mktemp -d' with output stem dir.
 if dir.0 \= 1 then
   call fail 'Cannot create a temporary directory'
 tmp = dir.1                     /* private to this run; removed by cleanup */
 
-address system 'stat -L -c%s "' || path || '"' with output stem out.
+address system 'stat -L -c%s --' quoted with output stem out.
 size = ''
 if out.0 = 1 then size = strip(out.1)
 if \datatype(size, 'W') then
@@ -58,7 +61,7 @@ cleanup:
 /* the first (head) or last (tail) 64 KB of the file */
 read_chunk:
   parse arg tool
-  address system tool || ' -c 65536 "' || path || '" > "' || tmp || '/' || tool || '"'
+  address system tool || ' -c 65536 --' quoted '> "' || tmp || '/' || tool || '"'
   data = charin(tmp || '/' || tool, 1, 65536)
   call stream tmp || '/' || tool, 'c', 'close'
   return data

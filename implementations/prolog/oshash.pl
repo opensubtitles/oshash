@@ -17,10 +17,10 @@ main :-
 oshash(Path, Codes) :-
     file_size(Path, Size),
     ( Size < 131072 -> fail_with('File too small: minimum is 131072 bytes') ; true ),
-    open_command('head -c 65536 "', Path, S1),
+    open_command('head -c 65536 -- ', Path, S1),
     read_chunk(S1, [0,0,0,0], H1),
     close(S1),
-    open_command('tail -c 65536 "', Path, S2),
+    open_command('tail -c 65536 -- ', Path, S2),
     read_chunk(S2, H1, H2),
     close(S2),
     % Both chunks summed to zero: the file has a size but no contents
@@ -32,7 +32,8 @@ oshash(Path, Codes) :-
     hash_hex(H3, Codes).
 
 file_size(Path, Size) :-
-    atom_concat('stat -L -c%s "', Path, A), atom_concat(A, '"', Cmd),
+    shell_quote(Path, Quoted),
+    atom_concat('stat -L -c%s -- ', Quoted, Cmd),
     popen(Cmd, read, S),
     read_int_codes(S, Cs),
     ( Cs = [] -> fail_with('Cannot read the file size') ; true ),
@@ -41,9 +42,20 @@ file_size(Path, Size) :-
 
 % Read the output of a command through a pipe, so there are no temporary files.
 open_command(Command, Path, S) :-
-    atom_concat(Command, Path, A), atom_concat(A, '"', Cmd),
+    shell_quote(Path, Quoted),
+    atom_concat(Command, Quoted, Cmd),
     popen(Cmd, read, S),
     set_stream_type(S, binary).
+
+% Quote an atom for the shell, so that no file name can be run as a command.
+shell_quote(Atom, Quoted) :-
+    atom_codes(Atom, Codes),
+    quote_codes(Codes, Rest),
+    atom_codes(Quoted, [39|Rest]).
+
+quote_codes([], [39]).
+quote_codes([39|T], [39,92,39,39|R]) :- !, quote_codes(T, R).   % ' -> '\''
+quote_codes([C|T], [C|R]) :- quote_codes(T, R).
 
 read_int_codes(S, Out) :-
     get_code(S, C),
