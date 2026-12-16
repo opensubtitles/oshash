@@ -1,4 +1,4 @@
---  OpenSubtitles Hash (OSHash) - Ada implementation.
+--  OpenSubtitles Hash (OSHash) v2.0.0 - Ada implementation.
 --  hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last 64KB).
 --  Unsigned_64 is a modular type, so addition wraps modulo 2**64 automatically.
 
@@ -43,6 +43,17 @@ procedure OSHash is
       return Result;
    end Hex;
 
+   --  Report an error; the caller then returns without printing a hash.
+   procedure Fail (Message : String) is
+   begin
+      Put_Line (Standard_Error, Message);
+      Set_Exit_Status (1);
+   end Fail;
+
+   --  True if the chunk is one 8-byte pattern repeated (all zeros, all FF...).
+   function Is_Constant (Data : Stream_Element_Array) return Boolean is
+     (Data (Data'First .. Data'Last - 8) = Data (Data'First + 8 .. Data'Last));
+
    File     : Ada.Streams.Stream_IO.File_Type;
    Size     : Ada.Streams.Stream_IO.Count;
    First    : Stream_Element_Array (1 .. Chunk);
@@ -61,21 +72,36 @@ begin
    Open (File, In_File, Argument (1));
    Size := Ada.Streams.Stream_IO.Size (File);
 
+   if Size < 2 * Chunk then
+      Fail ("File too small: minimum is 131072 bytes");
+      return;
+   end if;
+
    Read (File, First, L1);
 
-   if Size > Ada.Streams.Stream_IO.Count (Chunk) then
-      Last_Pos := Ada.Streams.Stream_IO.Positive_Count
-                    (Size - Ada.Streams.Stream_IO.Count (Chunk) + 1);
-   else
-      Last_Pos := 1;
-   end if;
+   Last_Pos := Ada.Streams.Stream_IO.Positive_Count (Size - Chunk + 1);
    Set_Index (File, Last_Pos);
    Read (File, Last, L2);
    Close (File);
 
+   if L1 /= Chunk or else L2 /= Chunk then
+      Fail ("Short read: could not read a full 64 KB chunk");
+      return;
+   end if;
+   if Is_Constant (First) or else Is_Constant (Last) then
+      Fail ("Placeholder file: first or last 64 KB is one repeated pattern");
+      return;
+   end if;
+
    Hash := Unsigned_64 (Size)
-         + Sum (First (First'First .. L1))
-         + Sum (Last (Last'First .. L2));
+         + Sum (First)
+         + Sum (Last);
+
+   --  Both chunks summed to zero: the file has a size but no contents
+   if Hash = Unsigned_64 (Size) then
+      Fail ("Placeholder file: has a size but no contents");
+      return;
+   end if;
 
    Put_Line (Hex (Hash));
 end OSHash;

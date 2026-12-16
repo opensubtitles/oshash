@@ -1,4 +1,4 @@
-; OpenSubtitles Hash (OSHash) - Scheme implementation (Gambit).
+; OpenSubtitles Hash (OSHash) v2.0.0 - Scheme implementation (Gambit).
 ; hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last 64KB).
 ; Scheme integers are arbitrary precision, so the running total is masked back
 ; to 64 bits with `mask`.
@@ -33,8 +33,24 @@
 (define (pad16 s)
   (string-append (make-string (max 0 (- 16 (string-length s))) #\0) s))
 
+(define (fail message)
+  (display message (current-error-port))
+  (newline (current-error-port))
+  (exit 1))
+
+; Refuse an incomplete chunk, or one that is a single 8-byte pattern repeated.
+(define (check-chunk u8 len)
+  (if (not (= len chunk))
+      (fail "Short read: could not read a full 64 KB chunk"))
+  (let loop ((i 8))
+    (cond ((= i chunk)
+           (fail "Placeholder file: first or last 64 KB is one repeated pattern"))
+          ((= (u8vector-ref u8 i) (u8vector-ref u8 (- i 8)))
+           (loop (+ i 1))))))
+
 (define (oshash path)
   (let* ((size  (file-info-size (file-info path)))
+         (ok    (if (< size (* 2 chunk)) (fail "File too small: minimum is 131072 bytes")))
          (fp    (open-input-file (list path: path)))
          (first (make-u8vector chunk 0))
          (n1    (read-fully fp first chunk))
@@ -46,7 +62,13 @@
          (n2    (read-fully tp last chunk)))
     (close-input-port fp)
     (close-input-port tp)
-    (bitwise-and (+ size (sum-region first n1) (sum-region last n2)) mask)))
+    (check-chunk first n1)
+    (check-chunk last n2)
+    (let ((hash (bitwise-and (+ size (sum-region first n1) (sum-region last n2)) mask)))
+      ; Both chunks summed to zero: the file has a size but no contents
+      (if (= hash size)
+          (fail "Placeholder file: has a size but no contents")
+          hash))))
 
 (define (main)
   (let ((args (cdr (command-line))))

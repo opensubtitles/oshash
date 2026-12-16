@@ -665,3 +665,13 @@ footer a:hover { text-decoration: underline; }
     .impl-code { padding: 16px; padding-right: 16px; }
     .copy-btn { position: static; margin: 8px 8px 0; }
 }
+
+.algo-box ul {
+    margin: 0 0 12px;
+    padding-left: 22px;
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+    line-height: 1.75;
+}
+
+.algo-box a { color: var(--accent); }

@@ -1,8 +1,26 @@
-// OpenSubtitles Hash (OSHash) - Zig implementation.
+// OpenSubtitles Hash (OSHash) v2.0.0 - Zig implementation.
 // Algorithm: file_size + sum_le_u64(first_64KB) + sum_le_u64(last_64KB)
 const std = @import("std");
 
 const CHUNK_SIZE: usize = 65536;
+
+// Sum the 64KB chunk at offset as little-endian u64 words (wrapping).
+fn sumChunk(file: std.fs.File, offset: u64) !u64 {
+    var buf: [CHUNK_SIZE]u8 align(8) = undefined;
+    try file.seekTo(offset);
+    if (try file.readAll(&buf) != CHUNK_SIZE) return error.ShortRead;
+
+    // One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if (std.mem.eql(u8, buf[8..], buf[0 .. CHUNK_SIZE - 8])) {
+        return error.PlaceholderFileChunkIsOneRepeatedPattern;
+    }
+
+    var sum: u64 = 0;
+    for (std.mem.bytesAsSlice(u64, buf[0..])) |val| {
+        sum +%= std.mem.littleToNative(u64, val);
+    }
+    return sum;
+}
 
 fn computeHash(path: []const u8) !u64 {
     var file = try std.fs.cwd().openFile(path, .{});
@@ -11,24 +29,12 @@ fn computeHash(path: []const u8) !u64 {
     const stat = try file.stat();
     const fsize: u64 = stat.size;
 
-    var hash: u64 = fsize;
+    if (fsize < CHUNK_SIZE * 2) return error.FileTooSmall;
 
-    // Read first 64KB
-    var buf: [CHUNK_SIZE]u8 = undefined;
-    const head_bytes = try file.readAll(&buf);
-    _ = head_bytes;
-    const head_longs = std.mem.bytesAsSlice(u64, buf[0..CHUNK_SIZE]);
-    for (head_longs) |val| {
-        hash +%= std.mem.littleToNative(u64, val);
-    }
+    const hash = fsize +% try sumChunk(file, 0) +% try sumChunk(file, fsize - CHUNK_SIZE);
 
-    // Read last 64KB
-    try file.seekTo(fsize - CHUNK_SIZE);
-    _ = try file.readAll(&buf);
-    const tail_longs = std.mem.bytesAsSlice(u64, buf[0..CHUNK_SIZE]);
-    for (tail_longs) |val| {
-        hash +%= std.mem.littleToNative(u64, val);
-    }
+    // Both chunks summed to zero: the file has a size but no contents
+    if (hash == fsize) return error.PlaceholderFileHasNoContents;
 
     return hash;
 }

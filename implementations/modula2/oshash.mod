@@ -1,4 +1,4 @@
-(* OpenSubtitles Hash (OSHash) - Modula-2 implementation (GNU Modula-2).
+(* OpenSubtitles Hash (OSHash) v2.0.0 - Modula-2 implementation (GNU Modula-2).
    hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last 64KB).
    The hash is kept as four 16-bit words with explicit carry (CARDINAL is only
    guaranteed wide enough for that), and FIO.SetPositionFromBeginning seeks to
@@ -7,7 +7,8 @@
 MODULE oshash;
 
 FROM Args IMPORT GetArg, Narg;
-FROM FIO IMPORT File, OpenToRead, Close, ReadNBytes, StdOut, WriteChar,
+FROM FIO IMPORT File, OpenToRead, Close, ReadNBytes, StdOut, StdErr, WriteChar,
+                WriteString, WriteLine, FlushBuffer,
                 SetPositionFromBeginning, SetPositionFromEnd, FindPosition;
 FROM SYSTEM IMPORT ADR;
 
@@ -51,6 +52,28 @@ BEGIN
   END
 END SumRegion;
 
+PROCEDURE Fail (message: ARRAY OF CHAR);
+BEGIN
+  WriteString(StdErr, message);
+  WriteLine(StdErr);
+  FlushBuffer(StdErr);
+  HALT(1)
+END Fail;
+
+(* refuse an incomplete chunk, or one that is one 8-byte pattern repeated *)
+PROCEDURE CheckChunk (n: CARDINAL);
+VAR i: CARDINAL;
+BEGIN
+  IF n # Chunk THEN
+    Fail("Short read: could not read a full 64 KB chunk")
+  END;
+  i := 8;
+  WHILE (i < Chunk) AND (buf[i] = buf[i-8]) DO INC(i) END;
+  IF i = Chunk THEN
+    Fail("Placeholder file: first or last 64 KB is one repeated pattern")
+  END
+END CheckChunk;
+
 PROCEDURE SizeWords (s: LONGINT; VAR w: Words);
 VAR i: CARDINAL; sz: LONGINT;
 BEGIN
@@ -83,19 +106,25 @@ BEGIN
   f := OpenToRead(path);
   SetPositionFromEnd(f, 0);
   size := FindPosition(f);
+  IF size < VAL(LONGINT, 2 * Chunk) THEN
+    Fail("File too small: minimum is 131072 bytes")
+  END;
 
   SetPositionFromBeginning(f, 0);
   got := ReadNBytes(f, Chunk, ADR(buf));
+  CheckChunk(got);
   SumRegion(got);
 
-  IF size > VAL(LONGINT, Chunk) THEN
-    SetPositionFromBeginning(f, size - VAL(LONGINT, Chunk))
-  ELSE
-    SetPositionFromBeginning(f, 0)
-  END;
+  SetPositionFromBeginning(f, size - VAL(LONGINT, Chunk));
   got := ReadNBytes(f, Chunk, ADR(buf));
+  CheckChunk(got);
   SumRegion(got);
   Close(f);
+
+  (* Both chunks summed to zero: the file has a size but no contents *)
+  IF (hash[0] = 0) AND (hash[1] = 0) AND (hash[2] = 0) AND (hash[3] = 0) THEN
+    Fail("Placeholder file: has a size but no contents")
+  END;
 
   SizeWords(size, sw);
   Add4(hash, sw);

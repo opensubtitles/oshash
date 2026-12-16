@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=11">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=11">
-    <link rel="stylesheet" href="style.css?v=11">
+    <link rel="stylesheet" href="style.css?v=12">
 </head>
 <body>
     <header>
@@ -21,6 +21,7 @@
     <main class="container">
         <nav class="toc">
             <a href="#algorithm">Algorithm</a>
+            <a href="#changes">What changed</a>
             <a href="#history">History</a>
             <a href="#test-vectors">Test Vectors</a>
             <a href="#security">Security</a>
@@ -34,14 +35,49 @@
             <div class="algo-box">
                 <code>hash = file_size + sum_uint64_le(first_64KB) + sum_uint64_le(last_64KB)</code>
                 <p>
-                    The hash calculates: <strong>file size + 64-bit checksum of the first and last 64 KB</strong>
-                    (even if they overlap because the file is smaller than 128 KB).
+                    The hash calculates: <strong>file size + 64-bit checksum of the first and last 64 KB</strong>.
                     All arithmetic is unsigned 64-bit with natural overflow (wrapping).
                     Data is read as <strong>little-endian</strong> <code>uint64</code> values (8192 values per chunk).
                 </p>
                 <p>
                     <strong>File size requirement:</strong> minimum 131,072 bytes (128 KB).
                     Files smaller than this cannot be hashed.
+                </p>
+                <p>
+                    <strong>Safety guards (since v2.0.0):</strong> refuse to hash a file, with an error, when
+                </p>
+                <ul>
+                    <li>it is smaller than 131,072 bytes,</li>
+                    <li>a 64 KB chunk cannot be read in full,</li>
+                    <li>the first or last 64 KB is one repeated 8-byte pattern (all zeros, all <code>FF</code>, or any
+                        other fill), as in placeholders and unfinished downloads,</li>
+                    <li>both chunks sum to zero, so <code>hash == file_size</code>.</li>
+                </ul>
+                <p>
+                    The guards see only the first and last 64 KB, so hash a download only once it is complete.
+                </p>
+            </div>
+        </section>
+
+        <section id="changes">
+            <h2>What Changed in v2.0.0</h2>
+            <div class="algo-box">
+                <p>
+                    <strong>The algorithm is the same.</strong> Every file that v2 hashes gets the same hash as before,
+                    so those stored hashes stay valid. All 55 implementations now refuse files whose hash would be
+                    meaningless, to keep wrong hashes out of databases.
+                </p>
+                <p>
+                    <strong>The <code>dummy.rar</code> test file is now refused.</strong> It ends in 4&nbsp;GB of zeros.
+                    Implementations that return its old hash, <code>61f7751fc2a72bfb</code>, compute OSHash correctly
+                    and only lack the guards. To test sizes past 2<sup>32</sup>, use <code>large.bin</code>
+                    <a href="#test-vectors">below</a>.
+                </p>
+                <p>
+                    <strong>If you store hashes,</strong> check them on the server too, because older clients have no guards.
+                    <a href="https://github.com/opensubtitles/oshash/blob/main/tools/find_bad_hashes.sql">This SQL query</a>
+                    finds bad hashes from the hash and file size alone.
+                    See the <a href="https://github.com/opensubtitles/oshash/blob/main/CHANGELOG.md">full changelog</a>.
                 </p>
             </div>
         </section>
@@ -128,21 +164,31 @@
                         <td><a href="downloads/breakdance.avi" class="dl-link">Download (12.3 MB)</a></td>
                     </tr>
                     <tr>
+                        <td><code>large.bin</code></td>
+                        <td>5,000,000,000</td>
+                        <td><code>8e245d97a3141356</code></td>
+                        <td><span class="dl-note">Make it from <code>breakdance.avi</code>, see below</span></td>
+                    </tr>
+                    <tr>
                         <td><code>dummy.rar</code></td>
                         <td>4,295,033,890</td>
-                        <td><code>61f7751fc2a72bfb</code></td>
+                        <td>Must be refused<br><span class="dl-note">v1 hash: 61f7751fc2a72bfb</span></td>
                         <td><a href="downloads/dummy.rar" class="dl-link">Download RAR (2.4 MB)</a><br><span class="dl-note">Unpack to get the 4 GB test file</span></td>
                     </tr>
                 </tbody>
             </table>
             <p class="test-note">
-                Verify your implementation against <strong>both</strong> files before deployment.
-                <code>breakdance.avi</code> confirms the basic algorithm, but the
-                <strong>4&nbsp;GB</strong> file (from <code>dummy.rar</code>) is the important one:
-                its size exceeds 2<sup>32</sup>, so it's the only vector that exposes the
-                <strong>64-bit overflow / large-file seek bugs</strong> that plague many
-                implementations floating around the internet &mdash; a hash that's correct on
-                <code>breakdance.avi</code> can still be wrong here.
+                Verify your implementation against <strong>all three</strong> files before deployment.
+                <code>breakdance.avi</code> confirms the basic algorithm. <code>large.bin</code> exceeds
+                2<sup>32</sup> bytes, so it exposes the <strong>64-bit overflow and large-file seek bugs</strong>
+                that plague many implementations. <code>dummy.rar</code> confirms that the safety guards work.
+            </p>
+            <p class="test-note">
+                <code>large.bin</code> is <code>breakdance.avi</code> stretched to 5&nbsp;GB. It is sparse, so it uses
+                about 13&nbsp;MB of disk:<br>
+                <code>cp breakdance.avi large.bin</code><br>
+                <code>truncate -s 4999934464 large.bin</code><br>
+                <code>tail -c 65536 breakdance.avi &gt;&gt; large.bin</code>
             </p>
         </section>
 

@@ -28,8 +28,9 @@ RUN sed -i 's/^# deb /deb /' /etc/apt/sources.list && \
     ln -sf /usr/lib/gcc/x86_64-linux-gnu/10/adalib/libgnat.a \
            /usr/lib/gcc/x86_64-linux-gnu/10/adalib/libgnat-10.a
 
-# Pony (ponyc) — downloaded prebuilt toolchain
-RUN curl -sL https://github.com/ponylang/ponyc/releases/latest/download/ponyc-x86-64-unknown-linux-ubuntu22.04.tar.gz \
+# Pony (ponyc) — downloaded prebuilt toolchain. Pinned: 0.65.0 is the last
+# release that ships an ubuntu22.04 build.
+RUN curl -sL https://github.com/ponylang/ponyc/releases/download/0.65.0/ponyc-x86-64-unknown-linux-ubuntu22.04.tar.gz \
         | tar xz -C /opt && \
     ln -sf "$(find /opt -name ponyc -type f | head -1)" /usr/local/bin/ponyc
 

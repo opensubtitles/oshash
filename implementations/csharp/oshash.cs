@@ -1,34 +1,55 @@
-// OpenSubtitles Hash (OSHash) - C# implementation.
+// OpenSubtitles Hash (OSHash) v2.0.0 - C# implementation.
 using System;
 using System.IO;
 
 class OSHash
 {
+    const int ChunkSize = 65536;
+
+    // Sum the 64KB chunk at offset as little-endian uint64 words.
+    static ulong SumChunk(Stream input, long offset)
+    {
+        byte[] buffer = new byte[ChunkSize];
+        input.Position = offset;
+        for (int got = 0; got < ChunkSize; )
+        {
+            int n = input.Read(buffer, got, ChunkSize - got);
+            if (n <= 0)
+                throw new EndOfStreamException("Short read: could not read a full 64 KB chunk");
+            got += n;
+        }
+
+        ulong sum = 0, first = BitConverter.ToUInt64(buffer, 0);
+        bool constant = true;
+        for (int i = 0; i < ChunkSize; i += sizeof(ulong))
+        {
+            ulong word = BitConverter.ToUInt64(buffer, i);
+            if (word != first) constant = false;
+            unchecked { sum += word; }
+        }
+        if (constant)
+            throw new InvalidDataException("Placeholder file: first or last 64 KB is one repeated pattern");
+        return sum;
+    }
+
     static string ComputeHash(string filename)
     {
         using (Stream input = File.OpenRead(filename))
         {
             long streamsize = input.Length;
+            if (streamsize < ChunkSize * 2)
+                throw new InvalidDataException("File too small: minimum is 131072 bytes");
+
             ulong hash = (ulong)streamsize;
-
-            byte[] buffer = new byte[sizeof(long)];
-            long i = 0;
-
-            // Hash first 64KB
-            while (i < 65536 / sizeof(long) && input.Read(buffer, 0, sizeof(long)) > 0)
+            unchecked
             {
-                i++;
-                unchecked { hash += BitConverter.ToUInt64(buffer, 0); }
+                hash += SumChunk(input, 0);
+                hash += SumChunk(input, streamsize - ChunkSize);
             }
 
-            // Hash last 64KB
-            input.Position = Math.Max(0, streamsize - 65536);
-            i = 0;
-            while (i < 65536 / sizeof(long) && input.Read(buffer, 0, sizeof(long)) > 0)
-            {
-                i++;
-                unchecked { hash += BitConverter.ToUInt64(buffer, 0); }
-            }
+            // Both chunks summed to zero: the file has a size but no contents
+            if (hash == (ulong)streamsize)
+                throw new InvalidDataException("Placeholder file: has a size but no contents");
 
             return hash.ToString("x16");
         }

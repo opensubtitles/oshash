@@ -1,9 +1,10 @@
-// OpenSubtitles Hash (OSHash) - Go implementation.
+// OpenSubtitles Hash (OSHash) v2.0.0 - Go implementation.
 package main
 
 import (
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 )
@@ -17,7 +18,7 @@ func computeHash(file *os.File) (uint64, error) {
 	}
 	fsize := fi.Size()
 	if fsize < ChunkSize*2 {
-		return 0, fmt.Errorf("file too small: %d bytes", fsize)
+		return 0, errors.New("File too small: minimum is 131072 bytes")
 	}
 
 	buf := make([]byte, ChunkSize*2)
@@ -31,6 +32,13 @@ func computeHash(file *os.File) (uint64, error) {
 		return 0, err
 	}
 
+	// One 8-byte pattern repeated: all zeros, all FF, or another fill
+	for _, chunk := range [][]byte{buf[:ChunkSize], buf[ChunkSize:]} {
+		if bytes.Equal(chunk[8:], chunk[:ChunkSize-8]) {
+			return 0, errors.New("Placeholder file: first or last 64 KB is one repeated pattern")
+		}
+	}
+
 	var nums [ChunkSize * 2 / 8]uint64
 	reader := bytes.NewReader(buf)
 	if err := binary.Read(reader, binary.LittleEndian, &nums); err != nil {
@@ -40,6 +48,11 @@ func computeHash(file *os.File) (uint64, error) {
 	var hash uint64
 	for _, num := range nums {
 		hash += num
+	}
+
+	// Both chunks summed to zero: the file has a size but no contents
+	if hash == 0 {
+		return 0, errors.New("Placeholder file: has a size but no contents")
 	}
 
 	return hash + uint64(fsize), nil

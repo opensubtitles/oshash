@@ -1,4 +1,4 @@
-CO OpenSubtitles Hash (OSHash) - Algol 68 implementation (Algol 68 Genie).
+CO OpenSubtitles Hash (OSHash) v2.0.0 - Algol 68 implementation (Algol 68 Genie).
    hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last 64KB).
    The hash is kept as four 16-bit INT words with explicit carry (avoiding any
    bignum so a68g's heap survives the 65536-word loop). The 64 KB chunks and the
@@ -19,17 +19,40 @@ BEGIN
    OD
 END;
 
+STRING tmp := "";   CO private to this run; removed by cleanup CO
+
+PROC cleanup = VOID:
+   IF tmp /= "" THEN VOID(system("rm -rf '" + tmp + "'")); tmp := "" FI;
+
+PROC fail = (STRING message) VOID:
+BEGIN
+   cleanup;
+   abend(message)
+END;
+
 CO sum a 64 KB chunk (8192 little-endian uint64 words) into hash CO
 PROC sum block = (STRING fname) VOID:
 BEGIN
    FILE f;
    open(f, fname, stand in channel);
+   on logical file end(f, (REF FILE ff) BOOL:
+      (fail("Short read: could not read a full 64 KB chunk"); FALSE));
+   [1:8] INT pattern;
+   BOOL constant := TRUE;
    FOR word TO 8192 DO
       [1:8] INT b;
       FOR k TO 8 DO get(f, b[k]) OD;
+      FOR k TO 8 DO
+         IF word = 1 THEN pattern[k] := b[k]
+         ELIF b[k] /= pattern[k] THEN constant := FALSE
+         FI
+      OD;
       add4((b[1] + b[2] * 256, b[3] + b[4] * 256, b[5] + b[6] * 256, b[7] + b[8] * 256))
    OD;
-   close(f)
+   close(f);
+   IF constant THEN
+      fail("Placeholder file: first or last 64 KB is one repeated pattern")
+   FI
 END;
 
 PROC hex4 = (INT w) STRING:
@@ -42,19 +65,37 @@ END;
 
 BEGIN
    STRING path = argv(argc);
-   VOID(system("head -c 65536 '" + path + "' | od -An -v -t u1 -w1 > /tmp/a68_first"));
-   VOID(system("tail -c 65536 '" + path + "' | od -An -v -t u1 -w1 > /tmp/a68_last"));
-   VOID(system("stat -c%s '" + path + "' > /tmp/a68_size"));
-
-   FOR i TO 4 DO hash[i] := 0 OD;
-   sum block("/tmp/a68_first");
-   sum block("/tmp/a68_last");
+   STRING dir;
+   VOID(execve output("/bin/sh", ("sh", "-c", "printf %s $(mktemp -d)"), "", dir));
+   IF dir = "" THEN
+      fail("Cannot create a temporary directory")
+   FI;
+   tmp := dir;
+   VOID(system("head -c 65536 '" + path + "' | od -An -v -t u1 -w1 > '" + tmp + "/first'"));
+   VOID(system("tail -c 65536 '" + path + "' | od -An -v -t u1 -w1 > '" + tmp + "/last'"));
+   VOID(system("stat -L -c%s '" + path + "' > '" + tmp + "/size'"));
 
    FILE sf;
-   open(sf, "/tmp/a68_size", stand in channel);
+   open(sf, tmp + "/size", stand in channel);
+   on logical file end(sf, (REF FILE ff) BOOL:
+      (fail("Cannot read the file size"); FALSE));
    LONG INT size;
    get(sf, size);
    close(sf);
+
+   IF size < LONG 131072 THEN
+      fail("File too small: minimum is 131072 bytes")
+   FI;
+
+   FOR i TO 4 DO hash[i] := 0 OD;
+   sum block(tmp + "/first");
+   sum block(tmp + "/last");
+   cleanup;
+
+   CO Both chunks summed to zero: the file has a size but no contents CO
+   IF hash[1] = 0 AND hash[2] = 0 AND hash[3] = 0 AND hash[4] = 0 THEN
+      fail("Placeholder file: has a size but no contents")
+   FI;
 
    [1:4] INT sw;
    LONG INT sz := size;

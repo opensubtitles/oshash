@@ -1,4 +1,4 @@
-\ OpenSubtitles Hash (OSHash) - Forth implementation (gforth).
+\ OpenSubtitles Hash (OSHash) v2.0.0 - Forth implementation (gforth).
 \ hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last 64KB).
 \ Forth cells are 64-bit here and addition wraps naturally; REPOSITION-FILE
 \ seeks to the last 64 KB without streaming the file.
@@ -7,6 +7,7 @@
 create BUF CHUNK allot
 variable OSACC
 variable FID
+variable FSIZE
 create HEXBUF 16 allot
 
 \ assemble 8 little-endian bytes at addr into a 64-bit unsigned cell
@@ -33,19 +34,36 @@ create HEXBUF 16 allot
   loop drop
   HEXBUF 16 type cr ;
 
+\ print an error to stderr and exit with status 1
+: fail ( c-addr u -- )  stderr write-line drop  1 (bye) ;
+
+\ refuse an incomplete chunk, or one that is a single 8-byte pattern repeated
+: check-chunk ( n -- n )
+  dup CHUNK <> if s" Short read: could not read a full 64 KB chunk" fail then
+  BUF CHUNK 8 -  BUF 8 +  CHUNK 8 -  compare 0= if
+    s" Placeholder file: first or last 64 KB is one repeated pattern" fail
+  then ;
+
 : oshash ( c-addr u -- u )
   r/o open-file throw FID !
   OSACC off
+  FID @ file-size throw drop  CHUNK 2* u< if
+    s" File too small: minimum is 131072 bytes" fail
+  then
   \ first 64 KB
   0. FID @ reposition-file throw
-  BUF CHUNK FID @ read-file throw  sum-region
+  BUF CHUNK FID @ read-file throw  check-chunk sum-region
   \ file size (low cell is enough for any real file)
-  FID @ file-size throw drop  ( size )  dup OSACC +!
+  FID @ file-size throw drop  ( size )  dup FSIZE !  dup OSACC +!
   \ last 64 KB
-  CHUNK - dup 0< if drop 0 then  ( lastoff )
+  CHUNK -  ( lastoff )
   s>d FID @ reposition-file throw
-  BUF CHUNK FID @ read-file throw  sum-region
+  BUF CHUNK FID @ read-file throw  check-chunk sum-region
   FID @ close-file throw
+  \ Both chunks summed to zero: the file has a size but no contents
+  OSACC @ FSIZE @ = if
+    s" Placeholder file: has a size but no contents" fail
+  then
   OSACC @ ;
 
 : main

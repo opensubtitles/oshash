@@ -19,6 +19,21 @@ hash = file_size + sum_uint64_le(first_64KB) + sum_uint64_le(last_64KB)
 
 **Origin:** First implemented in [Media Player Classic](https://github.com/mpc-hc/mpc-hc) by Gabest ([original source](https://github.com/mpc-hc/mpc-hc/blob/develop/src/mpc-hc/SubtitlesProvidersUtils.cpp#L791)).
 
+## Safety guards
+
+Since v2.0.0 every implementation refuses to hash a file when the result would be meaningless. The algorithm itself is unchanged; see the [changelog](CHANGELOG.md).
+
+| Refused when | Catches |
+|--------------|---------|
+| The file is smaller than 131,072 bytes | Files without two full chunks |
+| A 64 KB chunk cannot be read in full | Truncated files, read errors |
+| The first or last 64 KB is one repeated 8-byte pattern | Placeholders and unfinished downloads (all zeros, all `FF`, any other fill) |
+| Both chunks sum to zero (`hash == file_size`) | Content that adds nothing to the hash |
+
+The guards only see the first and last 64 KB. A download with a hole in the middle still gets a hash, so hash files only once they are complete.
+
+**If you store hashes**, check submissions on the server too, because older clients have no guards. [`tools/find_bad_hashes.sql`](tools/find_bad_hashes.sql) finds bad hashes from the hash and file size alone.
+
 ## Implementations
 
 | Category | Languages |
@@ -37,14 +52,25 @@ hash = file_size + sum_uint64_le(first_64KB) + sum_uint64_le(last_64KB)
 Every implementation:
 - Takes a file path as a CLI argument
 - Prints the 16-character lowercase hex hash to stdout
-- Has been verified against the canonical reference files (`breakdance.avi` and the 4 GB file from `dummy.rar`, including the >4 GB 64-bit-overflow case)
+- Refuses unsafe files (see [Safety guards](#safety-guards)) with an error on stderr and a non-zero exit code
+- Carries its version in the first comment
+- Has been verified against the canonical reference files (`breakdance.avi` and the 5 GB `large.bin`, whose size exceeds 2^32)
 
 ## Test Vectors
 
 | File | Size (bytes) | Expected Hash |
 |------|-------------|---------------|
 | `breakdance.avi` | 12,909,756 | `8e245d9679d31e12` |
-| `dummy.rar` (unpacked) | 4,295,033,890 | `61f7751fc2a72bfb` |
+| `large.bin` (see below) | 5,000,000,000 | `8e245d97a3141356` |
+| `dummy.rar` (unpacked) | 4,295,033,890 | must be refused (was `61f7751fc2a72bfb` in v1) |
+
+`large.bin` is `breakdance.avi` stretched to 5 GB. It is sparse, so it uses about 13 MB of disk:
+
+```bash
+cp breakdance.avi large.bin
+truncate -s 4999934464 large.bin
+tail -c 65536 breakdance.avi >> large.bin
+```
 
 Download test files from the [reference page](https://opensubtitles.github.io/oshash/#test-vectors).
 
@@ -83,7 +109,7 @@ node server.js --dev    # http://localhost:3005 with live reload
 
 ## Adding a New Language
 
-1. Create `implementations/{lang}/oshash.{ext}` — CLI program: takes file path, prints 16-char hex hash
+1. Create `implementations/{lang}/oshash.{ext}` — CLI program: takes file path, prints 16-char hex hash, implements the safety guards, and has `OpenSubtitles Hash (OSHash) v<VERSION>` in its first comment
 2. Add a `run_test` entry in `test_all.sh`
 3. Add the source file mapping in `server.js`
 4. Add the language to the `LANGUAGES` array in `public/app.js`

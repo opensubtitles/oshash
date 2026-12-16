@@ -1,5 +1,5 @@
 #!/usr/bin/env Rscript
-# OpenSubtitles Hash (OSHash) - R implementation.
+# OpenSubtitles Hash (OSHash) v2.0.0 - R implementation.
 # Uses split 32-bit arithmetic to handle 64-bit values.
 
 CHUNK_SIZE <- 65536L
@@ -17,7 +17,7 @@ to_hex8 <- function(val) {
 
 compute_hash <- function(filepath) {
   fsize <- file.info(filepath)$size
-  if (fsize < CHUNK_SIZE * 2) stop(paste("File too small:", fsize, "bytes"))
+  if (fsize < CHUNK_SIZE * 2) stop("File too small: minimum is 131072 bytes")
 
   con <- file(filepath, "rb")
   on.exit(close(con))
@@ -34,6 +34,8 @@ compute_hash <- function(filepath) {
   }
   hi <- phex(substr(sizehex, 1, 8))
   lo <- phex(substr(sizehex, 9, 16))
+  size_hi <- hi
+  size_lo <- lo
 
   add_to_hash <- function(bytes8) {
     v_lo <- as.numeric(bytes8[1]) + as.numeric(bytes8[2]) * 256 +
@@ -53,17 +55,28 @@ compute_hash <- function(filepath) {
     }
   }
 
-  # Hash first 64KB
-  for (i in seq_len(8192)) {
-    bytes8 <- readBin(con, "raw", n = 8)
-    add_to_hash(bytes8)
+  add_chunk <- function() {
+    chunk <- readBin(con, "raw", n = CHUNK_SIZE)
+    if (length(chunk) != CHUNK_SIZE) {
+      stop("Short read: could not read a full 64 KB chunk")
+    }
+    # One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if (identical(chunk[9:CHUNK_SIZE], chunk[1:(CHUNK_SIZE - 8L)])) {
+      stop("Placeholder file: first or last 64 KB is one repeated pattern")
+    }
+    for (i in seq_len(8192)) add_to_hash(chunk[(i * 8 - 7):(i * 8)])
   }
 
+  # Hash first 64KB
+  add_chunk()
+
   # Hash last 64KB
-  seek(con, max(0, fsize - CHUNK_SIZE))
-  for (i in seq_len(8192)) {
-    bytes8 <- readBin(con, "raw", n = 8)
-    add_to_hash(bytes8)
+  seek(con, fsize - CHUNK_SIZE)
+  add_chunk()
+
+  # Both chunks summed to zero: the file has a size but no contents
+  if (hi == size_hi && lo == size_lo) {
+    stop("Placeholder file: has a size but no contents")
   }
 
   paste0(to_hex8(hi), to_hex8(lo))
