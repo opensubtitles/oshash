@@ -1,5 +1,5 @@
 #!/usr/bin/env elixir
-# OpenSubtitles Hash (OSHash) - Elixir implementation.
+# OpenSubtitles Hash (OSHash) v2.0.0 - Elixir implementation.
 
 defmodule OSHash do
   import Bitwise
@@ -11,7 +11,7 @@ defmodule OSHash do
     fsize = stat.size
 
     if fsize < @chunk_size * 2 do
-      raise "File too small: #{fsize} bytes"
+      raise "File too small: minimum is 131072 bytes"
     end
 
     {:ok, file} = :file.open(filepath, [:binary, :read])
@@ -28,10 +28,25 @@ defmodule OSHash do
     :file.close(file)
 
     hash = band(fsize + head_hash + tail_hash, 0xFFFFFFFFFFFFFFFF)
+
+    # Both chunks summed to zero: the file has a size but no contents
+    if hash == fsize do
+      raise "Placeholder file: has a size but no contents"
+    end
+
     hash |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(16, "0")
   end
 
+  defp sum_chunk(data) when byte_size(data) != @chunk_size do
+    raise "Short read: could not read a full 64 KB chunk"
+  end
+
   defp sum_chunk(data) do
+    # One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if binary_part(data, 8, @chunk_size - 8) == binary_part(data, 0, @chunk_size - 8) do
+      raise "Placeholder file: first or last 64 KB is one repeated pattern"
+    end
+
     sum_chunk(data, 0)
   end
 

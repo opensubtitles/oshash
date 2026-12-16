@@ -35,23 +35,46 @@ if command -v python3 >/dev/null 2>&1 && python3 "$SCRIPT_DIR/test-data/generate
     TEST_VECTORS+=("$ZEROHASH|00005f1fe0a14000|zerohash.bin (128 KB, leading-zero padding check)")
 fi
 
-SPARSE=""   # (a sparse multi-PB "size handling" vector was trialled here; it
-            # tripped Scala's memory-mapping on sparse files — an artifact of
-            # the test method, not a size bug — so it was removed. 64-bit size
-            # handling is covered by the real 4 GB vector below; see CLAUDE.md.)
+# Vectors for the safety guards (see the generator for what each one is).
+GUARDS="$SCRIPT_DIR/test-data/guards"
+rm -rf "$GUARDS"
+python3 "$SCRIPT_DIR/test-data/generate_guard_vectors.py"
+TEST_VECTORS+=("$GUARDS/almost.bin|0100000000100001|almost.bin (1 MB, a single non-zero byte in each chunk)")
+
+# A symlink to breakdance.avi whose name is hostile to the shell. Some ports call
+# stat/head/tail: the name must be quoted, and the link followed. If any part of
+# it is run as a command, the file named by INJECTED appears and the test fails.
+INJECTED="$PWD/OSHASH-INJECTED"
+rm -f "$INJECTED"
+HOSTILE="$GUARDS/it's \"a\" \$(touch OSHASH-INJECTED) ' ; touch OSHASH-INJECTED ; ' \\ [1080p]* 100%.avi"
+ln -s "$SCRIPT_DIR/public/downloads/breakdance.avi" "$HOSTILE"
+TEST_VECTORS+=("$HOSTILE|8e245d9679d31e12|hostile-name.avi (symlink, quotes and shell commands in its name)")
+
+# Files every implementation must refuse: non-zero exit, the right error, and no
+# hash on stdout. Format: "file|regex the error must match|label"
+REJECT_VECTORS=(
+    "$GUARDS/small.bin|too ?small|small.bin (131,071 bytes, under the minimum)"
+    "$GUARDS/placeholder.bin|placeholder|placeholder.bin (1 MB, no contents)"
+    "$GUARDS/placeholder-5gb.bin|placeholder|placeholder-5gb.bin (5 GB, no contents)"
+    "$GUARDS/head-ff.bin|placeholder|head-ff.bin (first 64 KB all FF)"
+    "$GUARDS/head-zero.bin|placeholder|head-zero.bin (first 64 KB all zeros)"
+    "$GUARDS/tail-zero.bin|placeholder|tail-zero.bin (last 64 KB all zeros)"
+    "$GUARDS/tail-pattern.bin|placeholder|tail-pattern.bin (last 64 KB one repeated pattern)"
+)
 
 TEST_VECTORS+=(
     "$SCRIPT_DIR/public/downloads/breakdance.avi|8e245d9679d31e12|breakdance.avi (12,909,756 bytes, official OpenSubtitles reference)"
+    "$GUARDS/large.bin|8e245d97a3141356|large.bin (5,000,000,000 bytes, 64-bit size and seek)"
 )
 
-# >4 GB overflow vector. The repo ships dummy.rar (~2.4 MB) which unpacks to a
-# 4,295,033,890-byte file. 64-bit wrap behaviour is the #1 source of buggy
-# implementations (it caught real bugs in the Perl and PHP ports), so we unpack
-# it here, test against it, then delete it on exit so it never permanently
-# occupies ~4 GB of disk. Skipped gracefully if dummy.rar or an unpacker is absent.
+# dummy.rar (~2.4 MB) unpacks to a 4,295,033,890-byte file that was a reference
+# vector (61f7751fc2a72bfb) up to v1. Its last 4 GB are all zeros, so since
+# v2.0.0 it must be refused. Unpacked here and deleted on exit so it never
+# permanently occupies ~4 GB of disk. Skipped if dummy.rar or an unpacker is
+# absent; large.bin covers sizes past 2^32 either way.
 DUMMY_RAR="$SCRIPT_DIR/public/downloads/dummy.rar"
 DUMMY_4GB=""
-cleanup() { [ -n "$DUMMY_4GB" ] && rm -f "$DUMMY_4GB"; [ -n "$SPARSE" ] && rm -f "$SPARSE"; return 0; }
+cleanup() { [ -n "$DUMMY_4GB" ] && rm -f "$DUMMY_4GB"; rm -rf "$GUARDS"; return 0; }
 trap cleanup EXIT
 
 if [ -f "$DUMMY_RAR" ]; then
@@ -60,7 +83,7 @@ if [ -f "$DUMMY_RAR" ]; then
     [ -z "$UNPACKER" ] && command -v 7z >/dev/null 2>&1 && UNPACKER="7z"
 
     if [ -n "$UNPACKER" ]; then
-        echo "  Unpacking 4 GB overflow vector from dummy.rar (auto-deleted after run)..."
+        echo "  Unpacking 4 GB file from dummy.rar (auto-deleted after run)..."
         DUMMY_4GB="$SCRIPT_DIR/test-data/dummy-4gb.bin"
         rm -f "$DUMMY_4GB" "$SCRIPT_DIR/test-data/dummy.bin"
         if [ "$UNPACKER" = "unrar" ]; then
@@ -71,13 +94,13 @@ if [ -f "$DUMMY_RAR" ]; then
         # The archive member is named dummy.bin; normalise to dummy-4gb.bin.
         [ -f "$SCRIPT_DIR/test-data/dummy.bin" ] && mv -f "$SCRIPT_DIR/test-data/dummy.bin" "$DUMMY_4GB"
         if [ -f "$DUMMY_4GB" ]; then
-            TEST_VECTORS+=("$DUMMY_4GB|61f7751fc2a72bfb|dummy 4 GB file (>4 GB, 64-bit overflow)")
+            REJECT_VECTORS+=("$DUMMY_4GB|placeholder|dummy-4gb.bin (from dummy.rar, last 4 GB all zeros)")
         else
-            echo "  (failed to unpack dummy.rar — skipping 4 GB vector)"
+            echo "  (failed to unpack dummy.rar — skipping it)"
             DUMMY_4GB=""
         fi
     else
-        echo "  (no unrar/7z available — skipping 4 GB overflow vector)"
+        echo "  (no unrar/7z available — skipping dummy.rar)"
     fi
 fi
 
@@ -110,6 +133,11 @@ print_header() {
         else
             echo -e "    ${YELLOW}(skip)${NC}           ${label} ${YELLOW}— file missing${NC}"
         fi
+    done
+    echo -e "  and must refuse to hash ${#REJECT_VECTORS[@]} unsafe file(s):"
+    for vec in "${REJECT_VECTORS[@]}"; do
+        IFS='|' read -r file expected label <<< "$vec"
+        echo -e "    ${RED}refuse${NC}            ${label}"
     done
     echo ""
     echo -e "${BOLD}───────────────────────────────────────────────────────────────${NC}"
@@ -151,8 +179,7 @@ run_test() {
     # Build step
     if [ -n "$build_cmd" ]; then
         local build_output
-        build_output=$(eval "$build_cmd" 2>&1)
-        if [ $? -ne 0 ]; then
+        if ! build_output=$(eval "$build_cmd" 2>&1); then
             printf "${RED}FAIL${NC} (build error)\n"
             FAIL=$((FAIL + 1))
             RESULTS+=("FAIL|$name|-|-|-|Build error: $(echo "$build_output" | head -3)")
@@ -168,8 +195,8 @@ run_test() {
     local vec file expected label result exit_code stderr_out tmp_stderr short
     local secs="-" cpu="-" mem="-"
 
-    # Benchmark against the largest available vector — the 4 GB file when it has
-    # been unpacked, otherwise breakdance.avi. A correct OSHash reads only the
+    # Benchmark against the largest available vector — the 5 GB
+    # large.bin. A correct OSHash reads only the
     # first and last 64 KB regardless of size, so this also flushes out any
     # implementation that secretly streams the whole file.
     local bench_file=""
@@ -194,7 +221,7 @@ run_test() {
             t0=$(date +%s.%N)
             set +e   # a failing run must be recorded as FAIL, not abort the suite
             "$TIME_BIN" -f '%P|%M' -o "$tmp_time" \
-                timeout "$timeout_sec" bash -c "$run_cmd \"$file\"" </dev/null >"$tmp_out" 2>"$tmp_stderr"
+                timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null >"$tmp_out" 2>"$tmp_stderr"
             exit_code=$?
             set -e
             t1=$(date +%s.%N)
@@ -206,8 +233,8 @@ run_test() {
             fi
             rm -f "$tmp_time" "$tmp_out"
         else
-            result=$(set -o pipefail; timeout "$timeout_sec" bash -c "$run_cmd \"$file\"" </dev/null 2>"$tmp_stderr" | tr -d '[:space:]')
-            exit_code=$?
+            exit_code=0   # `||` keeps set -e from aborting the suite on a failure
+            result=$(set -o pipefail; timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null 2>"$tmp_stderr" | tr -d '[:space:]') || exit_code=$?
         fi
         stderr_out=$(cat "$tmp_stderr")
         rm -f "$tmp_stderr"
@@ -229,6 +256,43 @@ run_test() {
         fi
     done
 
+    if [ -e "$INJECTED" ]; then
+        rm -f "$INJECTED"
+        printf "${RED}%-7s${NC}(ran a command from the file name)\n" "FAIL"
+        FAIL=$((FAIL + 1))
+        RESULTS+=("FAIL|$name|-|-|-|ran a command from the file name")
+        return
+    fi
+
+    # Unsafe files must be refused, and for the right reason: a crash or timeout
+    # that never prints the expected error does not count.
+    for vec in "${REJECT_VECTORS[@]}"; do
+        IFS='|' read -r file expected label <<< "$vec"
+        short="${file##*/}"
+        tmp_stderr=$(mktemp)
+        exit_code=0
+        result=$(timeout "$timeout_sec" bash -c "$run_cmd \"\$0\"" "$file" </dev/null 2>"$tmp_stderr") || exit_code=$?
+        stderr_out=$(cat "$tmp_stderr")
+        rm -f "$tmp_stderr"
+
+        local problem=""
+        if [ "$exit_code" -eq 0 ]; then
+            problem="accepted an unsafe file, got ${result:-no output}"
+        elif [ "$exit_code" -eq 124 ]; then
+            problem="timed out (${timeout_sec}s)"
+        elif grep -qE '^[[:space:]]*[0-9a-f]{16}[[:space:]]*$' <<< "$result"; then
+            problem="printed a hash despite the error"
+        elif ! grep -qiE "$expected" <<< "$result$stderr_out"; then
+            problem="failed without the '$expected' error (exit=$exit_code)"
+        fi
+        if [ -n "$problem" ]; then
+            printf "${RED}%-7s${NC}(${short}: ${problem})\n" "FAIL"
+            FAIL=$((FAIL + 1))
+            RESULTS+=("FAIL|$name|-|-|-|$short: $problem")
+            return
+        fi
+    done
+
     local timestr="-" memstr="-"
     [ "$secs" != "-" ] && timestr="${secs}s"
     [ "$mem" != "-" ] && memstr="${mem} MB"
@@ -236,6 +300,17 @@ run_test() {
     PASS=$((PASS + 1))
     RESULTS+=("PASS|$name|$secs|$cpu|$mem|")
 }
+
+# Every implementation must carry the version of this release in its header.
+VERSION="$(cat "$SCRIPT_DIR/VERSION")"
+outdated=$(git -C "$SCRIPT_DIR" ls-files implementations \
+    | grep -vE '/Cargo\.|\.(o|ali)$' \
+    | (cd "$SCRIPT_DIR" && xargs grep -L "OpenSubtitles Hash (OSHash) v$VERSION") || true)
+if [ -n "$outdated" ]; then
+    echo "These sources do not say v$VERSION:" >&2
+    echo "$outdated" >&2
+    exit 1
+fi
 
 print_header
 
@@ -469,10 +544,14 @@ run_test "rust" "Rust" \
     "cd $IMPL_DIR/rust && cargo build --release -q 2>&1 | tail -1" \
     "$IMPL_DIR/rust/target/release/oshash"
 
-# Scala
+# Scala — run with plain `java`: the `scala` launcher scans every argument as if
+# it were a script, reading the data file line by line, and runs out of memory on
+# a multi-GB file that has no newlines (such as the 5 GB placeholder).
+SCALA_LIB="/home/claude/tools/scala3-3.3.1/lib"
+SCALA_CP="$SCALA_LIB/scala3-library_3-3.3.1.jar:$SCALA_LIB/scala-library-2.13.10.jar"
 run_test "scala" "Scala" \
     "scalac -d $IMPL_DIR/scala $IMPL_DIR/scala/oshash.scala 2>/dev/null" \
-    "scala -cp $IMPL_DIR/scala OSHash"
+    "java -cp $IMPL_DIR/scala:$SCALA_CP OSHash"
 
 # Scheme (Gambit) — built by tools/build_docker_langs.sh
 run_test "scheme" "Scheme" \

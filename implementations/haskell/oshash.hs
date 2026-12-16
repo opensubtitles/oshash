@@ -1,4 +1,4 @@
--- OpenSubtitles Hash (OSHash) - Haskell implementation.
+-- OpenSubtitles Hash (OSHash) v2.0.0 - Haskell implementation.
 module Main where
 
 import qualified Data.ByteString as BS
@@ -8,6 +8,7 @@ import System.Environment (getArgs)
 import System.IO (openBinaryFile, hClose, hFileSize, hSeek, IOMode(ReadMode),
                   SeekMode(AbsoluteSeek, SeekFromEnd))
 import Control.Exception (bracket)
+import Control.Monad (when)
 import Text.Printf (printf)
 
 chunkSize :: Int
@@ -25,14 +26,28 @@ sumChunk bs
             val = bytesToWord64LE (BS.unpack chunk)
         in val + sumChunk rest
 
+-- Refuse an incomplete chunk, or one that is a single 8-byte pattern repeated
+checkChunk :: BS.ByteString -> IO ()
+checkChunk bs = do
+    when (BS.length bs /= chunkSize) $
+        ioError (userError "Short read: could not read a full 64 KB chunk")
+    when (BS.drop 8 bs == BS.take (chunkSize - 8) bs) $
+        ioError (userError "Placeholder file: first or last 64 KB is one repeated pattern")
+
 computeHash :: FilePath -> IO Word64
 computeHash filename = bracket (openBinaryFile filename ReadMode) hClose $ \h -> do
     fs <- hFileSize h
+    when (fs < 2 * fromIntegral chunkSize) $
+        ioError (userError "File too small: minimum is 131072 bytes")
     hSeek h AbsoluteSeek 0
     beginData <- BS.hGet h chunkSize
     hSeek h SeekFromEnd (negate (fromIntegral chunkSize))
     endData <- BS.hGet h chunkSize
+    mapM_ checkChunk [beginData, endData]
     let hash = fromIntegral fs + sumChunk beginData + sumChunk endData
+    -- Both chunks summed to zero: the file has a size but no contents
+    when (hash == fromIntegral fs) $
+        ioError (userError "Placeholder file: has a size but no contents")
     return hash
 
 main :: IO ()

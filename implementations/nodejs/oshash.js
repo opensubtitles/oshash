@@ -1,10 +1,32 @@
 #!/usr/bin/env node
 /**
- * OpenSubtitles Hash (OSHash) - Node.js implementation.
+ * OpenSubtitles Hash (OSHash) v2.0.0 - Node.js implementation.
  */
 const fs = require('fs');
 
 const CHUNK_SIZE = 65536;
+
+/** Sum the 64KB chunk at offset as little-endian uint64 words. */
+function sumChunk(fd, offset) {
+    const buf = Buffer.alloc(CHUNK_SIZE);
+    let got = 0;
+    while (got < CHUNK_SIZE) {
+        const n = fs.readSync(fd, buf, got, CHUNK_SIZE - got, offset + got);
+        if (n === 0) throw new Error('Short read: could not read a full 64 KB chunk');
+        got += n;
+    }
+
+    // One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if (buf.subarray(8).equals(buf.subarray(0, CHUNK_SIZE - 8))) {
+        throw new Error('Placeholder file: first or last 64 KB is one repeated pattern');
+    }
+
+    let sum = 0n;
+    for (let i = 0; i < CHUNK_SIZE; i += 8) {
+        sum += buf.readBigUInt64LE(i);
+    }
+    return sum;
+}
 
 function computeHash(filepath) {
     const fd = fs.openSync(filepath, 'r');
@@ -13,29 +35,20 @@ function computeHash(filepath) {
 
     if (filesize < CHUNK_SIZE * 2) {
         fs.closeSync(fd);
-        throw new Error(`File too small: ${filesize} bytes`);
+        throw new Error('File too small: minimum is 131072 bytes');
     }
 
     // Use BigInt for 64-bit arithmetic
-    let hash = BigInt(filesize);
-    const buf = Buffer.alloc(8);
-
-    // Hash first 64KB
-    for (let i = 0; i < CHUNK_SIZE / 8; i++) {
-        fs.readSync(fd, buf, 0, 8, i * 8);
-        hash += buf.readBigUInt64LE(0);
-        hash &= 0xFFFFFFFFFFFFFFFFn;
-    }
-
-    // Hash last 64KB
-    const tailOffset = Math.max(0, filesize - CHUNK_SIZE);
-    for (let i = 0; i < CHUNK_SIZE / 8; i++) {
-        fs.readSync(fd, buf, 0, 8, tailOffset + i * 8);
-        hash += buf.readBigUInt64LE(0);
-        hash &= 0xFFFFFFFFFFFFFFFFn;
-    }
+    const sum = sumChunk(fd, 0) + sumChunk(fd, filesize - CHUNK_SIZE);
+    const hash = (BigInt(filesize) + sum) & 0xFFFFFFFFFFFFFFFFn;
 
     fs.closeSync(fd);
+
+    // Both chunks summed to zero: the file has a size but no contents
+    if (hash === BigInt(filesize)) {
+        throw new Error('Placeholder file: has a size but no contents');
+    }
+
     return hash.toString(16).padStart(16, '0');
 }
 

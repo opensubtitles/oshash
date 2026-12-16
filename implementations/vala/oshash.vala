@@ -1,4 +1,27 @@
-// OpenSubtitles Hash (OSHash) - Vala implementation.
+// OpenSubtitles Hash (OSHash) v2.0.0 - Vala implementation.
+
+void fail(string message) {
+    stderr.printf("%s\n", message);
+    Process.exit(1);
+}
+
+// Sum the next 64KB as little-endian uint64 words. read_uint64 throws on a
+// short read.
+uint64 sum_chunk(DataInputStream dis) throws Error {
+    dis.set_byte_order(DataStreamByteOrder.LITTLE_ENDIAN);
+    uint64 sum = 0, first = 0;
+    bool constant = true;
+    for (int i = 0; i < 65536 / (int)sizeof(uint64); i++) {
+        uint64 word = dis.read_uint64();
+        if (i == 0) first = word;
+        if (word != first) constant = false;
+        sum += word;
+    }
+    if (constant) {
+        fail("Placeholder file: first or last 64 KB is one repeated pattern");
+    }
+    return sum;
+}
 
 public uint64 compute_hash(File file) {
     try {
@@ -7,17 +30,19 @@ public uint64 compute_hash(File file) {
         var file_info = file.query_info("*", FileQueryInfoFlags.NONE);
         h = (uint64)file_info.get_size();
 
-        var dis = new DataInputStream(file.read());
-        dis.set_byte_order(DataStreamByteOrder.LITTLE_ENDIAN);
-        for (int i = 0; i < 65536 / (int)sizeof(uint64); i++) {
-            h += dis.read_uint64();
+        if (file_info.get_size() < 131072) {
+            fail("File too small: minimum is 131072 bytes");
         }
 
-        dis = new DataInputStream(file.read());
-        dis.set_byte_order(DataStreamByteOrder.LITTLE_ENDIAN);
-        dis.skip((size_t)(file_info.get_size() - 65536));
-        for (int i = 0; i < 65536 / (int)sizeof(uint64); i++) {
-            h += dis.read_uint64();
+        h += sum_chunk(new DataInputStream(file.read()));
+
+        var tail = file.read();
+        tail.seek(file_info.get_size() - 65536, SeekType.SET);
+        h += sum_chunk(new DataInputStream(tail));
+
+        // Both chunks summed to zero: the file has a size but no contents
+        if (h == (uint64)file_info.get_size()) {
+            fail("Placeholder file: has a size but no contents");
         }
 
         return h;

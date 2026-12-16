@@ -1,4 +1,4 @@
-;;; OpenSubtitles Hash (OSHash) - Common Lisp implementation (SBCL).
+;;; OpenSubtitles Hash (OSHash) v2.0.0 - Common Lisp implementation (SBCL).
 
 (defun get-lvalue (stream)
   (let ((n 0) (m 1))
@@ -8,21 +8,38 @@
         (setf m (* m 256))))
     n))
 
+(defun sum-chunk (stream)
+  "Sum the next 64KB of STREAM as little-endian uint64 words. READ-BYTE signals
+an error on a short read."
+  (loop for x from 0 to 8191
+        for word = (get-lvalue stream)
+        for first = word then first
+        sum word into total
+        count (= word first) into same
+        finally (when (= same 8192)
+                  (error "Placeholder file: first or last 64 KB is one repeated pattern"))
+                (return total)))
+
 (defun compute-hash (path)
-  (with-open-file (in path :element-type '(unsigned-byte 8))
+  (with-open-file (in (sb-ext:native-pathname path) ; no wildcards: [ ] * \
+                   :element-type '(unsigned-byte 8))
     (let* ((len (file-length in))
            (hash len))
       (when (< len (* 2 65536))
-        (error "File too small: ~a bytes" len))
+        (error "File too small: minimum is 131072 bytes"))
 
       ;; Hash first 64KB
-      (loop for x from 0 to 8191 do
-        (setf hash (logand (+ hash (get-lvalue in)) #xFFFFFFFFFFFFFFFF)))
+      (incf hash (sum-chunk in))
 
       ;; Hash last 64KB
       (file-position in (- len 65536))
-      (loop for x from 0 to 8191 do
-        (setf hash (logand (+ hash (get-lvalue in)) #xFFFFFFFFFFFFFFFF)))
+      (incf hash (sum-chunk in))
+
+      (setf hash (logand hash #xFFFFFFFFFFFFFFFF))
+
+      ;; Both chunks summed to zero: the file has a size but no contents
+      (when (= hash len)
+        (error "Placeholder file: has a size but no contents"))
 
       (format nil "~16,'0x" hash))))
 

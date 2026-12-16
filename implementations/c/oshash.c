@@ -1,44 +1,57 @@
 /*
- * OpenSubtitles Hash (OSHash) - C implementation.
+ * OpenSubtitles Hash (OSHash) v2.0.0 - C implementation.
  * Algorithm: file_size + uint64_le_sum(first_64KB) + uint64_le_sum(last_64KB)
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include <string.h>
 
 #define CHUNK_SIZE 65536
 
-uint64_t compute_hash(FILE *handle) {
+/* Adds the 64 KB chunk at `offset` to *hash as little-endian uint64 words.
+ * Returns NULL on success, or an error message if the chunk is unusable. */
+static const char *add_chunk(FILE *handle, uint64_t offset, uint64_t *hash) {
+    uint64_t words[CHUNK_SIZE / sizeof(uint64_t)];
+    size_t i;
+
+    if (fseek(handle, (long)offset, SEEK_SET) != 0 ||
+        fread(words, 1, CHUNK_SIZE, handle) != CHUNK_SIZE)
+        return "Short read: could not read a full 64 KB chunk";
+
+    /* Every word equals the next one: all zeros, all FF, or another fill */
+    if (memcmp(words, words + 1, CHUNK_SIZE - sizeof(uint64_t)) == 0)
+        return "Placeholder file: first or last 64 KB is one repeated pattern";
+
+    for (i = 0; i < CHUNK_SIZE / sizeof(uint64_t); i++)
+        *hash += words[i];
+    return NULL;
+}
+
+/* Returns NULL on success, or an error message if the file can't be hashed. */
+const char *compute_hash(FILE *handle, uint64_t *result) {
     uint64_t hash, fsize;
-    uint64_t tmp;
-    int i;
+    const char *error;
 
     fseek(handle, 0, SEEK_END);
     fsize = ftell(handle);
-    fseek(handle, 0, SEEK_SET);
+    if (fsize < CHUNK_SIZE * 2) return "File too small: minimum is 131072 bytes";
 
     hash = fsize;
+    if ((error = add_chunk(handle, 0, &hash)) != NULL) return error;
+    if ((error = add_chunk(handle, fsize - CHUNK_SIZE, &hash)) != NULL) return error;
 
-    for (i = 0; i < CHUNK_SIZE / sizeof(uint64_t); i++) {
-        tmp = 0;
-        if (fread(&tmp, sizeof(uint64_t), 1, handle) == 0) break;
-        hash += tmp;
-    }
+    /* Both chunks summed to zero: the file has a size but no contents */
+    if (hash == fsize) return "Placeholder file: has a size but no contents";
 
-    fseek(handle, (long)(fsize > CHUNK_SIZE ? fsize - CHUNK_SIZE : 0), SEEK_SET);
-
-    for (i = 0; i < CHUNK_SIZE / sizeof(uint64_t); i++) {
-        tmp = 0;
-        if (fread(&tmp, sizeof(uint64_t), 1, handle) == 0) break;
-        hash += tmp;
-    }
-
-    return hash;
+    *result = hash;
+    return NULL;
 }
 
 int main(int argc, char *argv[]) {
     FILE *handle;
     uint64_t myhash;
+    const char *error;
 
     if (argc < 2) {
         fprintf(stderr, "Usage: %s <file>\n", argv[0]);
@@ -51,7 +64,12 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    myhash = compute_hash(handle);
+    error = compute_hash(handle, &myhash);
+    if (error != NULL) {
+        fprintf(stderr, "%s\n", error);
+        fclose(handle);
+        return 1;
+    }
     printf("%016lx\n", myhash);
 
     fclose(handle);

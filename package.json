@@ -1,6 +1,6 @@
 {
   "name": "opensubtitles-hash",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "OpenSubtitles Hash - Implementation reference & test suite",
   "main": "server.js",
   "scripts": {

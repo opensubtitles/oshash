@@ -35,7 +35,7 @@ python3 implementations/python/oshash.py test-data/testfile.bin
 
 ## Adding a New Language
 
-1. Create `implementations/{lang}/oshash.{ext}` — must accept a file path as CLI arg, print 16-char lowercase hex hash to stdout.
+1. Create `implementations/{lang}/oshash.{ext}` — must accept a file path as CLI arg, print 16-char lowercase hex hash to stdout, and refuse unsafe files (see edge cases). The first comment must contain `OpenSubtitles Hash (OSHash) v<VERSION>`.
 2. Add build/run entry in `test_all.sh` (follow existing `run_test` pattern).
 3. Add source file mapping in `server.js` `fileMap` object.
 4. Add entry to `LANGUAGES` array in `public/app.js`.
@@ -54,14 +54,35 @@ python3 implementations/python/oshash.py test-data/testfile.bin
 - **Leading-zero padding** — every hash must be 16 lowercase hex chars. The
   canonical vectors have no leading zeros, so `test-data/generate_zerohash.py`
   builds a 128 KB file whose hash is `00005f1fe0a14000` and the suite checks it.
+- **Unsafe files (since v2.0.0)** — every port must refuse, with a non-zero exit,
+  an error on stderr and no hash on stdout: files under 131,072 bytes ("too
+  small"); short reads; a first or last 64 KB that is one repeated 8-byte pattern
+  ("placeholder"); and `hash == file_size` ("placeholder"). The pattern test is
+  `chunk[8:] == chunk[:-8]`. `test-data/generate_guard_vectors.py` builds the
+  files; `almost.bin` (`0100000000100001`) must still hash. The unpacked
+  `dummy.rar` ends in 4 GB of zeros, so it must now be refused.
+- **Hostile file names** — ports that shell out (`stat`/`head`/`tail`) must quote
+  the path and use `stat -L`. The suite hashes a symlink whose name contains
+  quotes, `$(...)`, `;`, a backslash and brackets, and fails if any of it runs.
 - **64-bit size / overflow** — `file_size` is added mod 2^64, decomposed across
-  four 16-bit words by some ports. The 4 GB vector (`dummy.rar`) exercises bits
+  four 16-bit words by some ports. The 5 GB `large.bin` (`8e245d97a3141356`) exercises bits
   past 2^32; all 55 ports also reproduce multi-petabyte sizes correctly (checked
   ad hoc with sparse files — a sparse vector was trialled but removed because
-  Scala's `FileChannel.map` mishandles sparse files, a test-method artifact).
+  the `scala` launcher reads its arguments line by line looking for a script and
+  runs out of memory; the suite now runs the Scala class with plain `java`).
   Fixes this surfaced: bash/Lua carried in O(1) instead of an O(size) loop;
   AWK/R read the size as exact hex instead of an IEEE double (precision past
   2^53). No real-world overflow bug exists; the spec's uint64 wrap is honoured.
+
+## Versioning
+
+`VERSION` is the release version. It is repeated in the first comment of all 55
+sources (the suite fails if one differs), in `package.json`, `package-lock.json`
+and the Rust `Cargo.toml`/`Cargo.lock`. Describe each release in `CHANGELOG.md`.
+
+Haskell and Rust have no toolchain on the host, so `test_all.sh` runs whatever
+binary exists. After editing them, rebuild in `haskell:9-slim-bullseye` (`ghc -O2
+-o oshash oshash.hs`) and `rust:1-slim-bullseye` (`cargo build --release`).
 
 ## Docker-built languages (Ada, Algol 68, COBOL, Forth, Modula-2, Objective-C, Odin, Pony, Prolog, Racket, Rexx, Scheme, Smalltalk, Standard ML)
 

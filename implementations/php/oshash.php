@@ -1,7 +1,7 @@
 #!/usr/bin/env php
 <?php
 /**
- * OpenSubtitles Hash (OSHash) - PHP implementation.
+ * OpenSubtitles Hash (OSHash) v2.0.0 - PHP implementation.
  * Uses 16-bit chunk arithmetic to avoid 64-bit overflow issues.
  */
 
@@ -10,35 +10,42 @@ function computeHash(string $file): string {
     if (!$handle) throw new Exception("Cannot open file: $file");
 
     $fsize = filesize($file);
-    if ($fsize < 65536 * 2) throw new Exception("File too small: $fsize bytes");
+    if ($fsize < 65536 * 2) throw new Exception("File too small: minimum is 131072 bytes");
 
-    $hash = [
+    $size = [
         3 => ($fsize >> 48) & 0xFFFF,
         2 => ($fsize >> 32) & 0xFFFF,
         1 => ($fsize >> 16) & 0xFFFF,
         0 => $fsize & 0xFFFF
     ];
+    $hash = $size;
 
-    for ($i = 0; $i < 8192; $i++) {
-        $tmp = readUINT64($handle);
-        $hash = addUINT64($hash, $tmp);
-    }
-
-    $offset = $fsize - 65536;
-    fseek($handle, $offset > 0 ? $offset : 0, SEEK_SET);
-
-    for ($i = 0; $i < 8192; $i++) {
-        $tmp = readUINT64($handle);
-        $hash = addUINT64($hash, $tmp);
-    }
+    $hash = addChunk($hash, $handle, 0);
+    $hash = addChunk($hash, $handle, $fsize - 65536);
 
     fclose($handle);
+
+    // Both chunks summed to zero: the file has a size but no contents
+    if ($hash == $size) throw new Exception("Placeholder file: has a size but no contents");
+
     return UINT64FormatHex($hash);
 }
 
-function readUINT64($handle): array {
-    $u = unpack("va/vb/vc/vd", fread($handle, 8));
-    return [0 => $u["a"], 1 => $u["b"], 2 => $u["c"], 3 => $u["d"]];
+function addChunk(array $hash, $handle, int $offset): array {
+    fseek($handle, $offset, SEEK_SET);
+    $chunk = stream_get_contents($handle, 65536);
+    if ($chunk === false || strlen($chunk) !== 65536) {
+        throw new Exception("Short read: could not read a full 64 KB chunk");
+    }
+    // One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if (substr($chunk, 8) === substr($chunk, 0, -8)) {
+        throw new Exception("Placeholder file: first or last 64 KB is one repeated pattern");
+    }
+    for ($i = 0; $i < 65536; $i += 8) {
+        $u = unpack("va/vb/vc/vd", $chunk, $i);
+        $hash = addUINT64($hash, [0 => $u["a"], 1 => $u["b"], 2 => $u["c"], 3 => $u["d"]]);
+    }
+    return $hash;
 }
 
 function addUINT64(array $a, array $b): array {

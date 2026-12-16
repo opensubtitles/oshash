@@ -1,4 +1,4 @@
-// OpenSubtitles Hash (OSHash) - Objective-C implementation.
+// OpenSubtitles Hash (OSHash) v2.0.0 - Objective-C implementation.
 // Uses the GNU runtime's lightweight Object root class (no Foundation), so the
 // binary static-links libobjc and runs on the host with no Objective-C runtime
 // installed. hash = file_size + sum_uint64_le(first 64KB) + sum_uint64_le(last
@@ -10,6 +10,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define CHUNK 65536
 
@@ -47,20 +48,41 @@ int main(int argc, char **argv)
 
     fseeko(f, 0, SEEK_END);
     int64_t size = (int64_t)ftello(f);
+    if (size < CHUNK * 2) {
+        fprintf(stderr, "File too small: minimum is 131072 bytes\n");
+        return 1;
+    }
 
     unsigned char *first = malloc(CHUNK), *last = malloc(CHUNK);
     fseeko(f, 0, SEEK_SET);
     size_t n1 = fread(first, 1, CHUNK, f);
-    int64_t lastpos = size > CHUNK ? size - CHUNK : 0;
+    int64_t lastpos = size - CHUNK;
     fseeko(f, lastpos, SEEK_SET);
     size_t n2 = fread(last, 1, CHUNK, f);
     fclose(f);
+
+    if (n1 != CHUNK || n2 != CHUNK) {
+        fprintf(stderr, "Short read: could not read a full 64 KB chunk\n");
+        return 1;
+    }
+    // One 8-byte pattern repeated: all zeros, all FF, or another fill
+    if (memcmp(first, first + 8, CHUNK - 8) == 0 ||
+        memcmp(last, last + 8, CHUNK - 8) == 0) {
+        fprintf(stderr, "Placeholder file: first or last 64 KB is one repeated pattern\n");
+        return 1;
+    }
 
     OSHasher *h = class_createInstance(objc_getClass("OSHasher"), 0);
     [h reset];
     [h add:(uint64_t)size];
     [h addChunk:first length:n1];
     [h addChunk:last length:n2];
+
+    // Both chunks summed to zero: the file has a size but no contents
+    if ([h value] == (uint64_t)size) {
+        fprintf(stderr, "Placeholder file: has a size but no contents\n");
+        return 1;
+    }
     printf("%016llx\n", (unsigned long long)[h value]);
 
     free(first);

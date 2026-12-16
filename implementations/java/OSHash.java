@@ -4,7 +4,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileChannel.MapMode;
 
 /**
- * OpenSubtitles Hash (OSHash) - Java implementation.
+ * OpenSubtitles Hash (OSHash) v2.0.0 - Java implementation.
  */
 public class OSHash {
 
@@ -12,25 +12,38 @@ public class OSHash {
 
     public static String computeHash(File file) throws IOException {
         long size = file.length();
-        long chunkSizeForFile = Math.min(HASH_CHUNK_SIZE, size);
+        if (size < 2 * HASH_CHUNK_SIZE) {
+            throw new IOException("File too small: minimum is 131072 bytes");
+        }
 
         try (FileInputStream fis = new FileInputStream(file)) {
             FileChannel fileChannel = fis.getChannel();
 
             long head = computeHashForChunk(
-                fileChannel.map(MapMode.READ_ONLY, 0, chunkSizeForFile));
+                fileChannel.map(MapMode.READ_ONLY, 0, HASH_CHUNK_SIZE));
             long tail = computeHashForChunk(
-                fileChannel.map(MapMode.READ_ONLY, Math.max(size - HASH_CHUNK_SIZE, 0), chunkSizeForFile));
+                fileChannel.map(MapMode.READ_ONLY, size - HASH_CHUNK_SIZE, HASH_CHUNK_SIZE));
 
+            // Both chunks summed to zero: the file has a size but no contents
+            if (head + tail == 0) {
+                throw new IOException("Placeholder file: has a size but no contents");
+            }
             return String.format("%016x", size + head + tail);
         }
     }
 
-    private static long computeHashForChunk(ByteBuffer buffer) {
+    private static long computeHashForChunk(ByteBuffer buffer) throws IOException {
         LongBuffer longBuffer = buffer.order(ByteOrder.LITTLE_ENDIAN).asLongBuffer();
         long hash = 0;
+        long first = longBuffer.get(0);
+        boolean constant = true;
         while (longBuffer.hasRemaining()) {
-            hash += longBuffer.get();
+            long word = longBuffer.get();
+            constant &= word == first;
+            hash += word;
+        }
+        if (constant) {
+            throw new IOException("Placeholder file: first or last 64 KB is one repeated pattern");
         }
         return hash;
     }
