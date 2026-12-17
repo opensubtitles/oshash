@@ -92,10 +92,13 @@ binary exists. After editing them, rebuild in `haskell:9-slim-bullseye` (`ghc -O
 
 ## CI and deployment
 
-`.github/workflows/ci.yml` runs on every push and pull request: the consistency
-check, and all 55 implementations through `tools/test_in_docker.sh`, where a
-skipped language is an error. GitHub Pages is deployed from `main` only if both
-pass. Toolchains are in `tools/Dockerfile.ci` and `tools/Dockerfile.builder`,
+`.github/workflows/ci.yml` runs the consistency check on every push and pull
+request. It also tests all 55 implementations through `tools/test_in_docker.sh`
+(about 17 minutes; a skipped language is an error) if `implementations/`,
+`test-data/`, `public/downloads/`, `tools/`, `test_all.sh`, `VERSION` or the
+workflow changed since the last commit on `main` that passed. GitHub Pages is
+deployed from `main` only if everything that ran passes. To force a full run:
+`gh workflow run ci.yml`. Toolchains are in `tools/Dockerfile.ci` and `tools/Dockerfile.builder`,
 pinned by version and SHA-256 (`tools/fetch.sh`). A new language needs its
 toolchain in one of them.
 

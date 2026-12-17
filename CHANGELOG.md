@@ -8,8 +8,8 @@ implementation (`OpenSubtitles Hash (OSHash) v2.0.0`).
 - The large test files are now ZIP downloads, which every system can unpack:
   `large.zip` (new; `large.bin` no longer has to be built by hand) and `dummy.zip`
   (replaces `dummy.rar`; the file inside is the same). No implementation changed.
-- GitHub Actions builds and tests all 55 implementations on every push and pull
-  request, and deploys the site only if they pass. `tools/test_in_docker.sh` runs
+- GitHub Actions builds and tests all 55 implementations whenever they, the test
+  files or the tools change, and deploys the site only if they pass. `tools/test_in_docker.sh` runs
   the same thing locally.
 
 ## 2.0.0 (2026-12-16)
