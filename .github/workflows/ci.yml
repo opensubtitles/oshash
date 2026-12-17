@@ -1,7 +1,10 @@
 name: CI
 
-# Every push and pull request runs the full suite: all 55 implementations are
-# built and tested. The site is deployed from main only if everything passes.
+# The full suite (all 55 implementations, about 17 minutes) runs if anything that
+# can affect it changed since the last commit on main that passed CI. Other
+# changes, such as text on the site, only get the quick check. The site is
+# deployed from main only if everything that ran passes. A manual run
+# (workflow_dispatch) always runs the full suite.
 on:
   push:
     branches: [main]
@@ -11,17 +14,49 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a run in progress, so an older commit is never deployed last.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   consistency:
     name: Versions, language lists and links
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      suite: ${{ steps.scope.outputs.suite }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - run: python3 tools/check_consistency.py
+      - name: Decide whether the full suite is needed
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Compare with the last commit that passed, not with the previous push:
+          # otherwise a text change after a failed run would deploy untested code.
+          # If anything here is unknown, run the suite.
+          suite=true
+          base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // empty') || base=""
+          if [ "$GITHUB_EVENT_NAME" != workflow_dispatch ] && [ -n "$base" ] &&
+             git diff --quiet "$base" HEAD -- implementations test-data public/downloads \
+                 test_all.sh tools VERSION .github/workflows/ci.yml; then
+            suite=false
+          fi
+          echo "suite=$suite" >> "$GITHUB_OUTPUT"
+          echo "Full suite needed: $suite (last passing commit: ${base:-none})" | tee -a "$GITHUB_STEP_SUMMARY"
 
   test:
     name: All 55 implementations
+    needs: consistency
+    if: needs.consistency.outputs.suite == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -41,7 +76,10 @@ jobs:
   deploy:
     name: Deploy to GitHub Pages
     needs: [consistency, test]
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' &&
+      needs.consistency.result == 'success' &&
+      (needs.test.result == 'success' || needs.consistency.outputs.suite == 'false')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
