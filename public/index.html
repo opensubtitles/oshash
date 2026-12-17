@@ -68,7 +68,7 @@
                     meaningless, to keep wrong hashes out of databases.
                 </p>
                 <p>
-                    <strong>The <code>dummy.rar</code> test file is now refused.</strong> It ends in 4&nbsp;GB of zeros.
+                    <strong>The <code>dummy.bin</code> test file is now refused.</strong> It ends in 4&nbsp;GB of zeros.
                     Implementations that return its old hash, <code>61f7751fc2a72bfb</code>, compute OSHash correctly
                     and only lack the guards. To test sizes past 2<sup>32</sup>, use <code>large.bin</code>
                     <a href="#test-vectors">below</a>.
@@ -167,13 +167,13 @@
                         <td><code>large.bin</code></td>
                         <td>5,000,000,000</td>
                         <td><code>8e245d97a3141356</code></td>
-                        <td><span class="dl-note">Make it from <code>breakdance.avi</code>, see below</span></td>
+                        <td><a href="downloads/large.zip" class="dl-link">Download ZIP (4.7 MB)</a><br><span class="dl-note">Unpacks to 5 GB</span></td>
                     </tr>
                     <tr>
-                        <td><code>dummy.rar</code></td>
+                        <td><code>dummy.bin</code></td>
                         <td>4,295,033,890</td>
                         <td>Must be refused<br><span class="dl-note">v1 hash: 61f7751fc2a72bfb</span></td>
-                        <td><a href="downloads/dummy.rar" class="dl-link">Download RAR (2.4 MB)</a><br><span class="dl-note">Unpack to get the 4 GB test file</span></td>
+                        <td><a href="downloads/dummy.zip" class="dl-link">Download ZIP (4.0 MB)</a><br><span class="dl-note">Unpacks to 4.3 GB</span></td>
                     </tr>
                 </tbody>
             </table>
@@ -181,14 +181,11 @@
                 Verify your implementation against <strong>all three</strong> files before deployment.
                 <code>breakdance.avi</code> confirms the basic algorithm. <code>large.bin</code> exceeds
                 2<sup>32</sup> bytes, so it exposes the <strong>64-bit overflow and large-file seek bugs</strong>
-                that plague many implementations. <code>dummy.rar</code> confirms that the safety guards work.
+                that plague many implementations. <code>dummy.bin</code> confirms that the safety guards work.
             </p>
             <p class="test-note">
-                <code>large.bin</code> is <code>breakdance.avi</code> stretched to 5&nbsp;GB. It is sparse, so it uses
-                about 13&nbsp;MB of disk:<br>
-                <code>cp breakdance.avi large.bin</code><br>
-                <code>truncate -s 4999934464 large.bin</code><br>
-                <code>tail -c 65536 breakdance.avi &gt;&gt; large.bin</code>
+                <code>large.bin</code> is the first and last 64&nbsp;KB of <code>breakdance.avi</code> with zeros in
+                between. The ZIP files are small but unpack to 5&nbsp;GB and 4.3&nbsp;GB, so check your free disk space first.
             </p>
         </section>
 

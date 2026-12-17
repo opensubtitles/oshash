@@ -15,15 +15,12 @@ Writes into test-data/guards/ (sparse where possible, so they use little disk):
   must be hashed
     almost.bin           all zeros except one byte in each chunk, so the guards
                          are not over-eager: 0100000000100001
-    large.bin            breakdance.avi stretched to 5,000,000,000 bytes with its
-                         first and last 64 KB kept: 8e245d97a3141356
 """
 import os
 
 CHUNK = 65536
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "guards")
-AVI = os.path.join(HERE, "..", "public", "downloads", "breakdance.avi")
 
 
 def write(name, size, pieces):
@@ -50,12 +47,6 @@ def main():
     write("tail-pattern.bin", mb,
           [(0, chunk), (mb - CHUNK, bytes.fromhex("deadbeefcafef00d") * (CHUNK // 8))])
     write("almost.bin", mb, [(CHUNK - 1, b"\x01"), (mb - CHUNK, b"\x01")])
-
-    with open(AVI, "rb") as f:
-        head = f.read(CHUNK)
-        f.seek(-CHUNK, os.SEEK_END)
-        tail = f.read()
-    write("large.bin", 5_000_000_000, [(0, head), (5_000_000_000 - CHUNK, tail)])
 
 
 if __name__ == "__main__":

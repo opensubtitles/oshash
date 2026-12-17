@@ -14,7 +14,7 @@ const MIME_TYPES = {
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon',
     '.avi': 'application/octet-stream',
-    '.rar': 'application/x-rar-compressed',
+    '.zip': 'application/zip',
 };
 
 // SSE clients for live reload

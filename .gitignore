@@ -38,7 +38,6 @@ implementations/vlang/oshash
 # Test data (generated/unpacked, not needed in repo - see README)
 test-data/testfile.bin
 test-data/testfile_small.bin
-test-data/dummy-4gb.bin
 test-data/zerohash.bin
 test-data/guards/
 

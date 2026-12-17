@@ -3,6 +3,12 @@
 The version is in the `VERSION` file and in the first comment of every
 implementation (`OpenSubtitles Hash (OSHash) v2.0.0`).
 
+## Unreleased
+
+- The large test files are now ZIP downloads, which every system can unpack:
+  `large.zip` (new; `large.bin` no longer has to be built by hand) and `dummy.zip`
+  (replaces `dummy.rar`; the file inside is the same). No implementation changed.
+
 ## 2.0.0 (2026-12-16)
 
 **The algorithm did not change.** Any file that v2 hashes gets the same hash as
@@ -25,7 +31,7 @@ The 4,295,033,890-byte file in `dummy.rar` (`61f7751fc2a72bfb`) ends in 4 GB of
 zeros, so v2 refuses it. Implementations that return the old hash compute OSHash
 correctly; they only lack the guard. The replacement for testing sizes past 2^32
 is `large.bin` (5,000,000,000 bytes, `8e245d97a3141356`), made from
-`breakdance.avi`; see the README.
+`breakdance.avi`.
 
 A real file with more than 64 KB of padding at its end, such as some disc images,
 is refused too.

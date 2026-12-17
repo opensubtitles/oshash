@@ -22,7 +22,7 @@ TIME_BIN=""
 # Reference test vectors: "file|expected_hash|label"
 # We verify against the canonical files published at
 # https://opensubtitles.github.io/oshash/#test-vectors — breakdance.avi and the
-# 4 GB file from dummy.rar (added below) — rather than our own synthetic files.
+# 5 GB file from large.zip (unpacked below) — rather than our own synthetic files.
 TEST_VECTORS=()
 
 # Leading-zero edge case: a crafted 128 KB file whose hash is 00005f1fe0a14000
@@ -64,45 +64,20 @@ REJECT_VECTORS=(
 
 TEST_VECTORS+=(
     "$SCRIPT_DIR/public/downloads/breakdance.avi|8e245d9679d31e12|breakdance.avi (12,909,756 bytes, official OpenSubtitles reference)"
-    "$GUARDS/large.bin|8e245d97a3141356|large.bin (5,000,000,000 bytes, 64-bit size and seek)"
+    "$GUARDS/large.bin|8e245d97a3141356|large.bin (from large.zip, 5,000,000,000 bytes, 64-bit size and seek)"
 )
 
-# dummy.rar (~2.4 MB) unpacks to a 4,295,033,890-byte file that was a reference
-# vector (61f7751fc2a72bfb) up to v1. Its last 4 GB are all zeros, so since
-# v2.0.0 it must be refused. Unpacked here and deleted on exit so it never
-# permanently occupies ~4 GB of disk. Skipped if dummy.rar or an unpacker is
-# absent; large.bin covers sizes past 2^32 either way.
-DUMMY_RAR="$SCRIPT_DIR/public/downloads/dummy.rar"
-DUMMY_4GB=""
-cleanup() { [ -n "$DUMMY_4GB" ] && rm -f "$DUMMY_4GB"; rm -rf "$GUARDS"; return 0; }
+# The published ZIPs, unpacked as sparse files and deleted on exit. dummy.zip holds a
+# 4,295,033,890-byte file that was a reference vector (61f7751fc2a72bfb) up to v1;
+# its last 4 GB are all zeros, so since v2.0.0 it must be refused.
+cleanup() { rm -rf "$GUARDS"; return 0; }
 trap cleanup EXIT
 
-if [ -f "$DUMMY_RAR" ]; then
-    UNPACKER=""
-    command -v unrar >/dev/null 2>&1 && UNPACKER="unrar"
-    [ -z "$UNPACKER" ] && command -v 7z >/dev/null 2>&1 && UNPACKER="7z"
-
-    if [ -n "$UNPACKER" ]; then
-        echo "  Unpacking 4 GB file from dummy.rar (auto-deleted after run)..."
-        DUMMY_4GB="$SCRIPT_DIR/test-data/dummy-4gb.bin"
-        rm -f "$DUMMY_4GB" "$SCRIPT_DIR/test-data/dummy.bin"
-        if [ "$UNPACKER" = "unrar" ]; then
-            unrar x -inul -o+ "$DUMMY_RAR" "$SCRIPT_DIR/test-data/" >/dev/null 2>&1 || true
-        else
-            7z e -y -o"$SCRIPT_DIR/test-data" "$DUMMY_RAR" >/dev/null 2>&1 || true
-        fi
-        # The archive member is named dummy.bin; normalise to dummy-4gb.bin.
-        [ -f "$SCRIPT_DIR/test-data/dummy.bin" ] && mv -f "$SCRIPT_DIR/test-data/dummy.bin" "$DUMMY_4GB"
-        if [ -f "$DUMMY_4GB" ]; then
-            REJECT_VECTORS+=("$DUMMY_4GB|placeholder|dummy-4gb.bin (from dummy.rar, last 4 GB all zeros)")
-        else
-            echo "  (failed to unpack dummy.rar — skipping it)"
-            DUMMY_4GB=""
-        fi
-    else
-        echo "  (no unrar/7z available — skipping dummy.rar)"
-    fi
-fi
+DOWNLOADS="$SCRIPT_DIR/public/downloads"
+echo "  Unpacking large.zip and dummy.zip (auto-deleted after run)..."
+python3 "$SCRIPT_DIR/test-data/unpack_zip.py" "$DOWNLOADS/large.zip" "$GUARDS/large.bin"
+python3 "$SCRIPT_DIR/test-data/unpack_zip.py" "$DOWNLOADS/dummy.zip" "$GUARDS/dummy.bin"
+REJECT_VECTORS+=("$GUARDS/dummy.bin|placeholder|dummy.bin (from dummy.zip, last 4 GB all zeros)")
 
 PASS=0
 FAIL=0

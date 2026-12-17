@@ -61,16 +61,11 @@ Every implementation:
 | File | Size (bytes) | Expected Hash |
 |------|-------------|---------------|
 | `breakdance.avi` | 12,909,756 | `8e245d9679d31e12` |
-| `large.bin` (see below) | 5,000,000,000 | `8e245d97a3141356` |
-| `dummy.rar` (unpacked) | 4,295,033,890 | must be refused (was `61f7751fc2a72bfb` in v1) |
+| `large.bin` (from `large.zip`) | 5,000,000,000 | `8e245d97a3141356` |
+| `dummy.bin` (from `dummy.zip`) | 4,295,033,890 | must be refused (was `61f7751fc2a72bfb` in v1) |
 
-`large.bin` is `breakdance.avi` stretched to 5 GB. It is sparse, so it uses about 13 MB of disk:
-
-```bash
-cp breakdance.avi large.bin
-truncate -s 4999934464 large.bin
-tail -c 65536 breakdance.avi >> large.bin
-```
+`large.bin` is the first and last 64 KB of `breakdance.avi` with zeros in between. `large.zip` (4.7 MB)
+unpacks to 5 GB and `dummy.zip` (4.0 MB) to 4.3 GB, so check your free disk space first.
 
 Download test files from the [reference page](https://opensubtitles.github.io/oshash/#test-vectors).
 
