@@ -28,15 +28,15 @@ RUN sed -i 's/^# deb /deb /' /etc/apt/sources.list && \
     ln -sf /usr/lib/gcc/x86_64-linux-gnu/10/adalib/libgnat.a \
            /usr/lib/gcc/x86_64-linux-gnu/10/adalib/libgnat-10.a
 
-# Pony (ponyc) — downloaded prebuilt toolchain. Pinned: 0.65.0 is the last
-# release that ships an ubuntu22.04 build.
-RUN curl -sL https://github.com/ponylang/ponyc/releases/download/0.65.0/ponyc-x86-64-unknown-linux-ubuntu22.04.tar.gz \
-        | tar xz -C /opt && \
-    ln -sf "$(find /opt -name ponyc -type f | head -1)" /usr/local/bin/ponyc
+COPY tools/fetch.sh /usr/local/bin/fetch
+
+# Pony (ponyc) — downloaded prebuilt toolchain. 0.65.0 is the last release that
+# ships an ubuntu22.04 build.
+RUN fetch https://github.com/ponylang/ponyc/releases/download/0.65.0/ponyc-x86-64-unknown-linux-ubuntu22.04.tar.gz \
+        5c41c1faca596668bd6fd07748b8eb45ae67822c03051f127aceeb5b34c763da /opt/pony && \
+    ln -s "$(find /opt/pony -name ponyc -type f | head -1)" /usr/local/bin/ponyc
 
 # Odin — downloaded prebuilt toolchain (uses clang to link)
-RUN OURL="$(curl -s https://api.github.com/repos/odin-lang/Odin/releases/latest \
-        | grep -o 'https://[^"]*linux-amd64[^"]*tar.gz' | head -1)" && \
-    curl -sL "$OURL" -o /tmp/odin.tgz && mkdir -p /opt/odin && \
-    tar xzf /tmp/odin.tgz -C /opt/odin && rm /tmp/odin.tgz && \
-    ln -sf "$(find /opt/odin -name odin -type f | head -1)" /usr/local/bin/odin
+RUN fetch https://github.com/odin-lang/Odin/releases/download/dev-2026-12/odin-linux-amd64-dev-2026-12.tar.gz \
+        ba6a84b22abf05827792352b859a573ddca5c25c7fd1743ca9194609b11fec01 /opt/odin && \
+    ln -s /opt/odin/odin /usr/local/bin/odin

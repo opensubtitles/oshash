@@ -1,0 +1,65 @@
+name: CI
+
+# Every push and pull request runs the full suite: all 55 implementations are
+# built and tested. The site is deployed from main only if everything passes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  consistency:
+    name: Versions, language lists and links
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: python3 tools/check_consistency.py
+
+  test:
+    name: All 55 implementations
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the toolchains and run the suite
+        id: suite
+        run: bash tools/test_in_docker.sh --rmi
+      - name: Show the results on the run page
+        if: always() && steps.suite.outcome != 'skipped'
+        run: |
+          # Unchanged means the suite never finished: do not show the committed results.
+          if git diff --quiet public/test-results.json; then exit 0; fi
+          jq -r '"| Language | Result | Detail |", "|---|---|---|",
+                 (.[] | "| \(.language) | \(.status) | \(.detail) |")' \
+            public/test-results.json >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: [consistency, test]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5

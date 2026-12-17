@@ -19,6 +19,12 @@ node server.js --dev
 # Run the full test suite (compiles + runs all 55 implementations)
 bash test_all.sh
 
+# Full suite with every toolchain in Docker, as CI does (root-owned output: use a clone)
+bash tools/test_in_docker.sh --rmi
+
+# Check versions, language lists and page links (no toolchains needed)
+python3 tools/check_consistency.py
+
 # Test a single implementation
 python3 implementations/python/oshash.py test-data/testfile.bin
 # Expected: e7e2e71e035b137f
@@ -83,6 +89,15 @@ and the Rust `Cargo.toml`/`Cargo.lock`. Describe each release in `CHANGELOG.md`.
 Haskell and Rust have no toolchain on the host, so `test_all.sh` runs whatever
 binary exists. After editing them, rebuild in `haskell:9-slim-bullseye` (`ghc -O2
 -o oshash oshash.hs`) and `rust:1-slim-bullseye` (`cargo build --release`).
+
+## CI and deployment
+
+`.github/workflows/ci.yml` runs on every push and pull request: the consistency
+check, and all 55 implementations through `tools/test_in_docker.sh`, where a
+skipped language is an error. GitHub Pages is deployed from `main` only if both
+pass. Toolchains are in `tools/Dockerfile.ci` and `tools/Dockerfile.builder`,
+pinned by version and SHA-256 (`tools/fetch.sh`). A new language needs its
+toolchain in one of them.
 
 ## Docker-built languages (Ada, Algol 68, COBOL, Forth, Modula-2, Objective-C, Odin, Pony, Prolog, Racket, Rexx, Scheme, Smalltalk, Standard ML)
 

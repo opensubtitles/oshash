@@ -1,5 +1,7 @@
 # OSHash — OpenSubtitles Hash
 
+[![CI](https://github.com/opensubtitles/oshash/actions/workflows/ci.yml/badge.svg)](https://github.com/opensubtitles/oshash/actions/workflows/ci.yml)
+
 The **OpenSubtitles Hash** (OSHash) is a fast file identification algorithm used by [OpenSubtitles](https://www.opensubtitles.org) to match video files with subtitles. This repository contains **55 verified implementations** across every major programming language, a test suite, and a reference website.
 
 **Website:** [opensubtitles.github.io/oshash](https://opensubtitles.github.io/oshash)
@@ -91,8 +93,11 @@ go build -o oshash implementations/go/oshash.go
 # Generate test files
 python3 test-data/generate_testfile.py
 
-# Run all tests (requires language runtimes to be installed)
+# Test the languages installed on this machine (the others are skipped)
 bash test_all.sh
+
+# Test all 55, with every toolchain in Docker (what CI runs, about 15 GB of disk)
+bash tools/test_in_docker.sh --rmi
 ```
 
 ### Run the website locally

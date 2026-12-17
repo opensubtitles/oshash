@@ -1,0 +1,80 @@
+# Every toolchain test_all.sh needs, except the ones in Dockerfile.builder.
+# Used by tools/test_in_docker.sh, on GitHub Actions and locally. Downloads are
+# pinned to a version and a SHA-256 checksum.
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive LANG=C.UTF-8
+RUN apt-get update -qq && \
+    apt-get install -y -qq --no-install-recommends \
+        ca-certificates curl git python3 time unzip xz-utils \
+        build-essential binutils-gold \
+        elixir erlang-base \
+        fp-compiler fp-units-rtl \
+        fsharp mono-mcs mono-runtime \
+        gawk \
+        gfortran \
+        ghc \
+        libcurl4 libedit2 libicu70 libncurses6 libpcre2-dev libevent-dev libxml2 libz3-4 zlib1g-dev \
+        lua5.3 \
+        nasm \
+        ocaml-nox \
+        openjdk-11-jdk-headless \
+        php-cli \
+        r-base-core \
+        ruby \
+        sbcl \
+        tcl \
+        valac libglib2.0-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY tools/fetch.sh /usr/local/bin/fetch
+
+RUN fetch https://repo1.maven.org/maven2/org/clojure/clojure/1.10.3/clojure-1.10.3.jar \
+        7f12472daed8f6b517498aaa2ab13a562475c3edf51478e4581cc761e98979a3 /opt/clojure/clojure.jar
+RUN fetch https://repo1.maven.org/maven2/org/clojure/spec.alpha/0.2.194/spec.alpha-0.2.194.jar \
+        cf6899f985298c64b13ea129946ad9028dee8dadf0eab9ae18e455027d38249c /opt/clojure/spec.alpha.jar
+RUN fetch https://repo1.maven.org/maven2/org/clojure/core.specs.alpha/0.2.56/core.specs.alpha-0.2.56.jar \
+        fcf442bde02b04a863f2fcc58ee6a2a30c4cf0c970f7dab85634f0ab711166b6 /opt/clojure/core.specs.alpha.jar
+RUN fetch https://github.com/crystal-lang/crystal/releases/download/1.12.1/crystal-1.12.1-1-linux-x86_64.tar.gz \
+        596d2ba9269b6f394d9e2298b0fa14c3fafd4733ed02847cfa496eeeb6a070e3 /opt/crystal
+RUN fetch https://github.com/ldc-developers/ldc/releases/download/v1.38.0/ldc2-1.38.0-linux-x86_64.tar.xz \
+        e5108a5ae7ca135623f79569182929a2aab117767a6fb85b599338648b7e7737 /opt/ldc2
+RUN fetch https://storage.googleapis.com/dart-archive/channels/stable/release/3.3.3/sdk/dartsdk-linux-x64-release.zip \
+        ac7a96f730a632a0960861a6c0bdced033d8c324f6054e6f7dcdea617d77efbd /opt/dart
+RUN fetch https://go.dev/dl/go1.22.2.linux-amd64.tar.gz \
+        5901c52b7a78002aeff14a21f93e0f064f74ce1360fce51c6ee68cd471216a17 /opt/go
+RUN fetch https://repo1.maven.org/maven2/org/apache/groovy/groovy-binary/4.0.15/groovy-binary-4.0.15.zip \
+        31d96c1e1cf75c7e8173cdcef9bed1e3edd4e87e6400400584220e0bb42892e5 /opt/groovy
+RUN fetch https://julialang-s3.julialang.org/bin/linux/x64/1.10/julia-1.10.4-linux-x86_64.tar.gz \
+        079f61757c3b5b40d2ade052b3cc4816f50f7ef6df668825772562b3746adff1 /opt/julia
+RUN fetch https://github.com/JetBrains/kotlin/releases/download/v1.9.23/kotlin-compiler-1.9.23.zip \
+        93137d3aab9afa9b27cb06a824c2324195c6b6f6179d8a8653f440f5bd58be88 /opt/kotlin
+RUN fetch https://nim-lang.org/download/nim-2.0.4-linux_x64.tar.xz \
+        2ca6e7b701bdfee2e7a8def2f0f5eeba026420c612261faa3d4a85be04c679b5 /opt/nim
+RUN fetch https://nodejs.org/dist/v22.23.5/node-v22.23.5-linux-x64.tar.xz \
+        cdeb8670a0c81f51b4dc4ac61919f9b1ad917b304bf8221eb939570663d240f8 /opt/node
+RUN fetch https://github.com/PowerShell/PowerShell/releases/download/v7.4.1/powershell-7.4.1-linux-x64.tar.gz \
+        8beabac4431b75e9b67c6d9fafd8b02cc019f21f230ea3d94aec1348c50529d3 /opt/pwsh --strip-components=0 && \
+    chmod +x /opt/pwsh/pwsh
+RUN fetch https://rakudo.org/dl/rakudo/rakudo-moar-2024.02-01-linux-x86_64-gcc.tar.gz \
+        ed8e85a57146fb79e301fb890607c0380b5b4616bbb52704e74e4ca419220b7b /opt/rakudo
+RUN fetch https://static.rust-lang.org/dist/rust-1.83.0-x86_64-unknown-linux-gnu.tar.xz \
+        b6467a0e8a6c5dca35269785c994e4d80d89754d6c600162cc9146f90c87ee08 /opt/rust-installer && \
+    /opt/rust-installer/install.sh --prefix=/opt/rust --components=rustc,cargo,rust-std-x86_64-unknown-linux-gnu >/dev/null && \
+    rm -rf /opt/rust-installer
+RUN fetch https://github.com/scala/scala3/releases/download/3.3.1/scala3-3.3.1.tar.gz \
+        11c0ea0f71c43af0fb1b355dde414bfef01a60c17293675e23a44d025269cd15 /opt/scala
+RUN fetch https://download.swift.org/swift-5.10.1-release/ubuntu2204/swift-5.10.1-RELEASE/swift-5.10.1-RELEASE-ubuntu22.04.tar.gz \
+        cab1bfffd33b79ebd49f4b7475bef6c7eb2d60cf3948cbc693d61afabd23c282 /opt/swift \
+        "--exclude=*lldb*" "--exclude=*/swift_static/*" "--exclude=*sourcekit*"
+RUN fetch https://github.com/vlang/v/releases/download/0.4.4/v_linux.zip \
+        92f4dc462af96973524067734b46a759232b514e01c92651d559c9283c7742b7 /opt/v
+RUN fetch https://ziglang.org/download/0.13.0/zig-linux-x86_64-0.13.0.tar.xz \
+        d45312e61ebcc48032b77bc4cf7fd6915c11fa16e4aad116b66c9468211230ea /opt/zig
+
+ENV PATH=/opt/crystal/bin:/opt/ldc2/bin:/opt/dart/bin:/opt/go/bin:/opt/groovy/bin:/opt/julia/bin:/opt/kotlin/bin:/opt/nim/bin:/opt/node/bin:/opt/pwsh:/opt/rakudo/bin:/opt/rust/bin:/opt/scala/bin:/opt/swift/usr/bin:/opt/v:/opt/zig:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    CLOJURE_LIB=/opt/clojure \
+    SCALA_LIB=/opt/scala/lib
+
+# The repository is mounted with another owner than root.
+RUN git config --system --add safe.directory '*'

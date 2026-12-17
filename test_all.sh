@@ -334,7 +334,8 @@ run_test "csharp" "C#" \
     "mono $IMPL_DIR/csharp/oshash.exe"
 
 # Clojure
-CLOJURE_CP="/home/claude/local/clojure/clojure.jar:/home/claude/local/clojure/spec.alpha.jar:/home/claude/local/clojure/core.specs.alpha.jar"
+CLOJURE_LIB="${CLOJURE_LIB:-/home/claude/local/clojure}"
+CLOJURE_CP="$CLOJURE_LIB/clojure.jar:$CLOJURE_LIB/spec.alpha.jar:$CLOJURE_LIB/core.specs.alpha.jar"
 run_test "clojure" "Clojure" \
     "" \
     "java -cp $CLOJURE_CP clojure.main $IMPL_DIR/clojure/oshash.clj" 60
@@ -522,7 +523,7 @@ run_test "rust" "Rust" \
 # Scala — run with plain `java`: the `scala` launcher scans every argument as if
 # it were a script, reading the data file line by line, and runs out of memory on
 # a multi-GB file that has no newlines (such as the 5 GB placeholder).
-SCALA_LIB="/home/claude/tools/scala3-3.3.1/lib"
+SCALA_LIB="${SCALA_LIB:-/home/claude/tools/scala3-3.3.1/lib}"
 SCALA_CP="$SCALA_LIB/scala3-library_3-3.3.1.jar:$SCALA_LIB/scala-library-2.13.10.jar"
 run_test "scala" "Scala" \
     "scalac -d $IMPL_DIR/scala $IMPL_DIR/scala/oshash.scala 2>/dev/null" \
@@ -612,5 +613,11 @@ echo ""
 
 # Exit with failure if any tests failed
 if [ $FAIL -gt 0 ]; then
+    exit 1
+fi
+
+# A missing toolchain is normally a SKIP. CI has them all, so there it is an error.
+if [ -n "$OSHASH_REQUIRE_ALL" ] && [ $SKIP -gt 0 ]; then
+    echo "OSHASH_REQUIRE_ALL is set, but $SKIP implementation(s) were skipped." >&2
     exit 1
 fi

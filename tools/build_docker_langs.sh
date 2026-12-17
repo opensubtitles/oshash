@@ -38,7 +38,9 @@ bundle_libs() {
             *) cp -f "$lib" "$dir/" ;;
         esac
     done
-    patchelf --set-rpath "\$ORIGIN" "$bin"
+    # DT_RPATH, unlike the default DT_RUNPATH, also applies to what the bundled
+    # libraries themselves need.
+    patchelf --force-rpath --set-rpath "\$ORIGIN" "$bin"
 }
 
 # Ada — fully static
