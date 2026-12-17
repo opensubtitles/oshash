@@ -83,12 +83,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: read
       pages: write
       id-token: write
     concurrency:
       group: pages
       cancel-in-progress: false
+    env:
+      # One name per attempt: deploy-pages refuses to choose between two artifacts
+      # with the same name, so re-running a failed deployment would always fail.
+      ARTIFACT: github-pages-${{ github.run_attempt }}
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -98,6 +103,21 @@ jobs:
       - uses: actions/upload-pages-artifact@v5
         with:
           path: public
+          name: ${{ env.ARTIFACT }}
+      - name: Wait until the artifact is listed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The list can lag behind the upload, and deploy-pages looks only once.
+          for _ in $(seq 24); do
+            count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=$ARTIFACT" --jq .total_count) || count=0
+            [ "$count" = 1 ] && exit 0
+            sleep 5
+          done
+          echo "::error::$ARTIFACT was not listed within 2 minutes"
+          exit 1
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5
+        with:
+          artifact_name: ${{ env.ARTIFACT }}
