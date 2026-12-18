@@ -33,6 +33,7 @@
     const formatMs = ms => (ms < 1000 ? `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`);
 
     function reason(error) {
+        if (/could not open/i.test(error)) return 'could not open';
         if (/too small/i.test(error)) return 'too small';
         if (/placeholder/i.test(error)) return 'placeholder';
         if (/short read/i.test(error)) return 'short read';
@@ -65,12 +66,48 @@
     }
 
     // ── Collecting files ──────────────────────────────────────────────────────
-    function add(file, path, gen) {
-        if (gen !== generation) return;
+    const OPEN_AT_ONCE = 16;   // browsers can fail when many files are opened at once
+    let opening = 0;
+    const openWaiters = [];
+
+    async function limitOpening(fn) {
+        while (opening >= OPEN_AT_ONCE) await new Promise(resolve => openWaiters.push(resolve));
+        opening++;
+        try {
+            return await fn();
+        } finally {
+            opening--;
+            const next = openWaiters.shift();
+            if (next) next();
+        }
+    }
+
+    // Counts a file; false if the video filter leaves it out. Uses only the name,
+    // so a dropped file that is skipped is never opened.
+    function accept(name, gen) {
+        if (gen !== generation) return false;
         found++;
-        if (videoOnly.checked && !isVideo(file.name)) { skipped++; return; }
+        if (videoOnly.checked && !isVideo(name)) {
+            skipped++;
+            scheduleRender();
+            return false;
+        }
+        return true;
+    }
+
+    function enqueue(file, path) {
         queue.push({ file, path: path || file.name });
         pump();      // start hashing while the folders are still being read
+    }
+
+    // A file or folder that could not be read is listed, not silently dropped.
+    function failed(path, error, gen) {
+        if (gen !== generation) return;
+        const why = (error && (error.message || error.name)) || String(error);
+        const result = { path, size: 0, ms: 0, error: `Could not open: ${why}` };
+        results.push(result);
+        pendingRows.push(result);
+        scheduleRender();
     }
 
     function readAllEntries(reader) {
@@ -86,15 +123,27 @@
     }
 
     async function walk(entry, gen) {
+        if (gen !== generation) return;
+        const path = entry.fullPath.replace(/^\//, '');
         if (entry.isFile) {
-            const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
-            add(file, entry.fullPath.replace(/^\//, ''), gen);
+            if (!accept(entry.name, gen)) return;
+            try {
+                const file = await limitOpening(() => new Promise((resolve, reject) => entry.file(resolve, reject)));
+                if (gen === generation) enqueue(file, path);
+            } catch (e) {
+                failed(path, e, gen);
+            }
         } else if (entry.isDirectory) {
-            const children = await readAllEntries(entry.createReader());
-            if (gen !== generation) return;
-            // Files of one folder are opened in parallel, subfolders one by one.
-            await Promise.all(children.filter(c => c.isFile).map(c => walk(c, gen).catch(() => {})));
-            for (const child of children) if (child.isDirectory) await walk(child, gen).catch(() => {});
+            let children;
+            try {
+                children = await readAllEntries(entry.createReader());
+            } catch (e) {
+                return failed(`${path}/`, e, gen);
+            }
+            // Files of one folder are opened in parallel (OPEN_AT_ONCE at a time),
+            // subfolders one by one.
+            await Promise.all(children.filter(c => c.isFile).map(c => walk(c, gen)));
+            for (const child of children) if (child.isDirectory) await walk(child, gen);
         }
     }
 
@@ -103,9 +152,9 @@
         const entries = [...dataTransfer.items]
             .map(item => (item.webkitGetAsEntry ? item.webkitGetAsEntry() : null));
         if (entries.some(Boolean)) {
-            for (const entry of entries) if (entry) await walk(entry, gen).catch(() => {});
+            for (const entry of entries) if (entry) await walk(entry, gen);
         } else {
-            for (const file of dataTransfer.files) add(file, file.name, gen);
+            for (const file of dataTransfer.files) if (accept(file.name, gen)) enqueue(file, file.name);
         }
     }
 
@@ -287,7 +336,9 @@
         $(id).addEventListener('change', e => {
             const files = [...e.target.files];
             e.target.value = '';
-            start(async gen => files.forEach(f => add(f, f.webkitRelativePath || f.name, gen)));
+            start(async gen => files.forEach(f => {
+                if (accept(f.name, gen)) enqueue(f, f.webkitRelativePath || f.name);
+            }));
         });
     }
 
