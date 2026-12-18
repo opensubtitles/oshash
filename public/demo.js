@@ -14,8 +14,10 @@
     const statusEl = $('demo-status');
     const videoOnly = $('demo-video-only');
     const statsEl = $('demo-stats');
+    const skippedEl = $('demo-skipped');
     const results = [];      // { path, size, ms, hash, error }
     let skipped = 0;         // files left out by the video filter
+    let skippedTypes = {};   // their extensions, with counts
     let found = 0;           // files found, including skipped ones
     let scanning = 0;        // folder reads in progress
     let scanMs = 0;          // time spent reading folders
@@ -89,6 +91,9 @@
         found++;
         if (videoOnly.checked && !isVideo(name)) {
             skipped++;
+            const dot = name.lastIndexOf('.');
+            const type = dot > 0 ? name.slice(dot).toLowerCase() : '(no extension)';
+            skippedTypes[type] = (skippedTypes[type] || 0) + 1;
             scheduleRender();
             return false;
         }
@@ -262,6 +267,12 @@
             stats.push(`read ${formatSize(read)}` + (ok ? ` of ${formatSize(totalSize)}` : ''));
         }
         statsEl.textContent = stats.join(' · ');
+        const types = Object.entries(skippedTypes).sort((a, b) => b[1] - a[1]);
+        skippedEl.hidden = types.length === 0;
+        skippedEl.textContent = 'Skipped as non-video: ' + types.slice(0, 12)
+            .map(([type, n]) => `${type} ${count(n)}`).join(', ') +
+            (types.length > 12 ? `, and ${types.length - 12} more types` : '') +
+            '. Untick "Only video files" to hash them too.';
         statsEl.title = slowest ? `Slowest file: ${slowest.path}\n` +
             `Times include waiting for the disk; up to ${PARALLEL} files are read at once.` : '';
         $('demo-results').hidden = results.length === 0 && !skipped && !busy();
@@ -359,6 +370,7 @@
         results.length = 0;
         pendingRows = [];
         skipped = 0;
+        skippedTypes = {};
         found = 0;
         scanning = 0;
         scanMs = 0;
