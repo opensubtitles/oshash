@@ -5,6 +5,9 @@ implementation (`OpenSubtitles Hash (OSHash) v2.0.0`).
 
 ## Unreleased
 
+- The website hashes files in the browser: drop files or folders (with their
+  subfolders), or pick them, and copy the hashes or download them as CSV.
+  Nothing is uploaded. `public/oshash.js` is tested in CI on the same vectors.
 - The large test files are now ZIP downloads, which every system can unpack:
   `large.zip` (new; `large.bin` no longer has to be built by hand) and `dummy.zip`
   (replaces `dummy.rar`; the file inside is the same). No implementation changed.

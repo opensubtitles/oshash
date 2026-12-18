@@ -31,6 +31,8 @@ for name in ("Cargo.toml", "Cargo.lock"):
     versions[path] = re.search(r'name = "oshash"\nversion = "(.+?)"', read(path)).group(1)
 for path, found in versions.items():
     check(found == version, f"{path} says {found}, VERSION says {version}")
+check(f"(OSHash) v{version} " in read("public/oshash.js").splitlines()[0],
+      f"public/oshash.js does not say v{version} in its first line")
 check(f"## {version} " in read("CHANGELOG.md"), f"CHANGELOG.md has no entry for {version}")
 
 # The site, the dev server, the test suite and the directories list the same languages.

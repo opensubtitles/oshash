@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=11">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=11">
-    <link rel="stylesheet" href="style.css?v=12">
+    <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
     <header>
@@ -20,6 +20,7 @@
 
     <main class="container">
         <nav class="toc">
+            <a href="#demo">Hash your files</a>
             <a href="#algorithm">Algorithm</a>
             <a href="#changes">What changed</a>
             <a href="#history">History</a>
@@ -29,6 +30,36 @@
             <a href="#performance">Performance</a>
             <a href="#implementations">Implementations</a>
         </nav>
+
+        <section id="demo" class="demo">
+            <h2>Hash your files</h2>
+            <div id="demo-drop" class="demo-drop">
+                <p class="demo-drop-title">Drop files or folders here</p>
+                <p class="demo-drop-sub">Folders are searched with all their subfolders. Any file size works.</p>
+                <div class="demo-pick">
+                    <label class="demo-btn">Choose files<input type="file" id="demo-files" multiple hidden></label>
+                    <label class="demo-btn">Choose a folder<input type="file" id="demo-folder" webkitdirectory hidden></label>
+                </div>
+                <label class="demo-check"><input type="checkbox" id="demo-video-only" checked> Only video files</label>
+            </div>
+            <p class="demo-private">Hashed in your browser: files are never uploaded. Only the first and last 64&nbsp;KB of each file are read.</p>
+            <div id="demo-results" class="demo-results" hidden>
+                <div class="demo-bar">
+                    <span id="demo-status" class="demo-status" aria-live="polite"></span>
+                    <span class="demo-actions">
+                        <button id="demo-copy" class="demo-btn small">Copy all</button>
+                        <button id="demo-csv" class="demo-btn small">Download CSV</button>
+                        <button id="demo-clear" class="demo-btn small">Clear</button>
+                    </span>
+                </div>
+                <div class="demo-scroll">
+                    <table id="demo-table" class="demo-table" hidden>
+                        <thead><tr><th>File</th><th>Size</th><th>Hash <span class="demo-hint">(click to copy)</span></th></tr></thead>
+                        <tbody id="demo-rows"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
 
         <section id="algorithm" class="algorithm">
             <h2>Algorithm</h2>
@@ -288,5 +319,7 @@
     </footer>
 
     <script src="app.js?v=11"></script>
+    <script src="oshash.js?v=13"></script>
+    <script src="demo.js?v=13"></script>
 </body>
 </html>

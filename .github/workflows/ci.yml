@@ -34,6 +34,12 @@ jobs:
         with:
           fetch-depth: 0
       - run: python3 tools/check_consistency.py
+      - name: Test the hasher the website runs
+        run: |
+          python3 test-data/generate_testfile.py
+          python3 test-data/generate_zerohash.py
+          python3 test-data/generate_guard_vectors.py
+          node tools/test_browser_hash.js
       - name: Decide whether the full suite is needed
         id: scope
         env:

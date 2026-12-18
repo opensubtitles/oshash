@@ -4,7 +4,7 @@
 
 The **OpenSubtitles Hash** (OSHash) is a fast file identification algorithm used by [OpenSubtitles](https://www.opensubtitles.org) to match video files with subtitles. This repository contains **55 verified implementations** across every major programming language, a test suite, and a reference website.
 
-**Website:** [opensubtitles.github.io/oshash](https://opensubtitles.github.io/oshash)
+**Website:** [opensubtitles.github.io/oshash](https://opensubtitles.github.io/oshash) — also hashes your files in the browser (drop files or folders; nothing is uploaded)
 
 ## Algorithm
 
