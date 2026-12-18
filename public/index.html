@@ -8,7 +8,7 @@
     <link rel="icon" type="image/svg+xml" href="favicon.svg?v=11">
     <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=11">
     <link rel="apple-touch-icon" href="apple-touch-icon.png?v=11">
-    <link rel="stylesheet" href="style.css?v=13">
+    <link rel="stylesheet" href="style.css?v=14">
 </head>
 <body>
     <header>
@@ -45,16 +45,17 @@
             <p class="demo-private">Hashed in your browser: files are never uploaded. Only the first and last 64&nbsp;KB of each file are read.</p>
             <div id="demo-results" class="demo-results" hidden>
                 <div class="demo-bar">
-                    <span id="demo-status" class="demo-status" aria-live="polite"></span>
+                    <span id="demo-status" class="demo-status"></span>
                     <span class="demo-actions">
                         <button id="demo-copy" class="demo-btn small">Copy all</button>
                         <button id="demo-csv" class="demo-btn small">Download CSV</button>
                         <button id="demo-clear" class="demo-btn small">Clear</button>
                     </span>
                 </div>
+                <p id="demo-stats" class="demo-stats"></p>
                 <div class="demo-scroll">
                     <table id="demo-table" class="demo-table" hidden>
-                        <thead><tr><th>File</th><th>Size</th><th>Hash <span class="demo-hint">(click to copy)</span></th></tr></thead>
+                        <thead><tr><th>File</th><th>Size</th><th>Time</th><th>Hash <span class="demo-hint">(click to copy)</span></th></tr></thead>
                         <tbody id="demo-rows"></tbody>
                     </table>
                 </div>
@@ -319,7 +320,7 @@
     </footer>
 
     <script src="app.js?v=11"></script>
-    <script src="oshash.js?v=13"></script>
-    <script src="demo.js?v=13"></script>
+    <script src="oshash.js?v=14"></script>
+    <script src="demo.js?v=14"></script>
 </body>
 </html>

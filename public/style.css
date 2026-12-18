@@ -724,10 +724,13 @@ footer a:hover { text-decoration: underline; }
     font-weight: 600; color: var(--text-secondary); padding: 8px 12px;
 }
 .demo-table th:nth-child(2) { width: 90px; text-align: right; }
-.demo-table th:nth-child(3) { width: 210px; }
+.demo-table th:nth-child(3) { width: 74px; text-align: right; }
+.demo-table th:nth-child(4) { width: 210px; }
 .demo-table td { padding: 5px 12px; border-top: 1px solid var(--border); vertical-align: middle; }
 .demo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; color: var(--text); }
 .demo-size { text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.demo-time { text-align: right; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 0.76rem; }
+.demo-stats { font-size: 0.76rem; color: var(--text-dim); margin: -2px 0 8px; font-variant-numeric: tabular-nums; }
 .demo-hint { font-weight: 400; color: var(--text-dim); }
 .demo-hash {
     font: 0.82rem var(--font-mono); color: var(--accent); background: none;
@@ -738,6 +741,7 @@ footer a:hover { text-decoration: underline; }
 .demo-error { color: var(--red); font-size: 0.76rem; line-height: 1.35; }
 tr.refused .demo-name { color: var(--text-dim); }
 @media (max-width: 640px) {
-    .demo-table th:nth-child(2), .demo-table td:nth-child(2) { display: none; }
-    .demo-table th:nth-child(3) { width: 170px; }
+    .demo-table th:nth-child(2), .demo-table td:nth-child(2),
+    .demo-table th:nth-child(3), .demo-table td:nth-child(3) { display: none; }
+    .demo-table th:nth-child(4) { width: 170px; }
 }

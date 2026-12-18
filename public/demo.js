@@ -13,14 +13,49 @@
     const rowsEl = $('demo-rows');
     const statusEl = $('demo-status');
     const videoOnly = $('demo-video-only');
-    const results = [];      // { path, size, hash, error }
+    const statsEl = $('demo-stats');
+    const results = [];      // { path, size, ms, hash, error }
     let skipped = 0;         // files left out by the video filter
+    let found = 0;           // files found, including skipped ones
+    let scanning = 0;        // folder reads in progress
+    let scanMs = 0;          // time spent reading folders
+    let activeMs = 0;        // time spent busy, over all runs since Clear
+    let activeSince = 0;     // start of the current busy period, 0 when idle
+    let ticker = 0;
     let queue = [];
     let running = 0;
     let pendingRows = [];
     let generation = 0;      // bumped by Clear, so work started before it is dropped
 
     const isVideo = name => VIDEO.has(name.slice(name.lastIndexOf('.') + 1).toLowerCase());
+
+    const count = n => n.toLocaleString('en-US');
+    const formatMs = ms => (ms < 1000 ? `${ms < 10 ? ms.toFixed(1) : Math.round(ms)} ms` : `${(ms / 1000).toFixed(2)} s`);
+
+    function reason(error) {
+        if (/too small/i.test(error)) return 'too small';
+        if (/placeholder/i.test(error)) return 'placeholder';
+        if (/short read/i.test(error)) return 'short read';
+        return 'unreadable';
+    }
+
+    // ── Timing ────────────────────────────────────────────────────────────────
+    const busy = () => scanning > 0 || queue.length > 0 || running > 0;
+    const elapsed = () => activeMs + (activeSince ? performance.now() - activeSince : 0);
+
+    function markBusy() {
+        if (activeSince) return;
+        activeSince = performance.now();
+        ticker = setInterval(scheduleRender, 250);   // keep the clock moving
+    }
+
+    function markIdleIfDone() {
+        if (!activeSince || busy()) return;
+        activeMs += performance.now() - activeSince;
+        activeSince = 0;
+        clearInterval(ticker);
+        scheduleRender();
+    }
 
     function formatSize(n) {
         const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -32,6 +67,7 @@
     // ── Collecting files ──────────────────────────────────────────────────────
     function add(file, path, gen) {
         if (gen !== generation) return;
+        found++;
         if (videoOnly.checked && !isVideo(file.name)) { skipped++; return; }
         queue.push({ file, path: path || file.name });
         pump();      // start hashing while the folders are still being read
@@ -78,6 +114,7 @@
         while (running < PARALLEL && queue.length) {
             const { file, path } = queue.shift();
             const gen = generation;
+            const t0 = performance.now();
             running++;
             OSHash.hashBlob(file)
                 .then(hash => ({ path, size: file.size, hash }))
@@ -85,10 +122,12 @@
                 .then(result => {
                     running--;
                     if (gen !== generation) return pump();
+                    result.ms = performance.now() - t0;
                     results.push(result);
                     pendingRows.push(result);
                     scheduleRender();
                     pump();
+                    markIdleIfDone();
                 });
         }
         scheduleRender();
@@ -130,26 +169,73 @@
                 button.title = 'Copy';
                 hash.appendChild(button);
             }
-            tr.append(name, size, hash);
+            const time = document.createElement('td');
+            time.className = 'demo-time';
+            time.textContent = formatMs(r.ms);
+            tr.append(name, size, time, hash);
             fragment.appendChild(tr);
         }
         pendingRows = [];
         rowsEl.appendChild(fragment);
 
-        const ok = results.filter(r => !r.error).length;
-        const parts = [`${ok.toLocaleString('en-US')} hashed`];
-        if (results.length > ok) parts.push(`${(results.length - ok).toLocaleString('en-US')} refused`);
-        if (skipped) parts.push(`${skipped.toLocaleString('en-US')} non-video skipped`);
-        if (queue.length || running) parts.push(`${(queue.length + running).toLocaleString('en-US')} to go`);
+        let ok = 0, slowest = null, hashMs = 0, totalSize = 0;
+        const reasons = {};
+        for (const r of results) {
+            if (r.error) {
+                const why = reason(r.error);
+                reasons[why] = (reasons[why] || 0) + 1;
+            } else {
+                ok++;
+                hashMs += r.ms;
+                totalSize += r.size;
+            }
+            if (!slowest || r.ms > slowest.ms) slowest = r;
+        }
+        const refused = results.length - ok;
+        const parts = [`${count(ok)} hashed`];
+        if (refused) {
+            const detail = Object.entries(reasons).sort((a, b) => b[1] - a[1])
+                .map(([why, n]) => `${count(n)} ${why}`).join(', ');
+            parts.push(`${count(refused)} refused (${detail})`);
+        }
+        if (skipped) parts.push(`${count(skipped)} non-video skipped`);
+        if (busy()) parts.push(scanning ? `${count(found)} files found so far…` : `${count(queue.length + running)} to go`);
         statusEl.textContent = parts.join(' · ');
-        $('demo-results').hidden = results.length === 0 && !skipped;
+
+        const time = elapsed();
+        const stats = [`Total ${formatMs(time)}`];
+        if (scanMs >= 1) stats.push(`folder scan ${formatMs(scanMs)} (${count(found)} files)`);
+        if (results.length) {
+            if (ok) stats.push(`${formatMs(hashMs / ok)} per file on average (up to ${PARALLEL} at once)`);
+            stats.push(`slowest ${formatMs(slowest.ms)}`);
+            if (time >= 1) stats.push(`${count(Math.round(results.length / (time / 1000)))} files/s`);
+            const read = results.length * 2 * 65536;
+            stats.push(`read ${formatSize(read)}` + (ok ? ` of ${formatSize(totalSize)}` : ''));
+        }
+        statsEl.textContent = stats.join(' · ');
+        statsEl.title = slowest ? `Slowest file: ${slowest.path}\n` +
+            `Times include waiting for the disk; up to ${PARALLEL} files are read at once.` : '';
+        $('demo-results').hidden = results.length === 0 && !skipped && !busy();
         $('demo-table').hidden = results.length === 0;
     }
 
     async function start(collect) {
+        const gen = generation;
+        const t0 = performance.now();
+        markBusy();
+        scanning++;
         zone.classList.add('busy');
-        try { await collect(generation); } finally { zone.classList.remove('busy'); }
+        try {
+            await collect(gen);
+        } finally {
+            if (gen === generation) {
+                scanning--;
+                scanMs += performance.now() - t0;
+            }
+            zone.classList.toggle('busy', scanning > 0);
+        }
         pump();
+        markIdleIfDone();
     }
 
     // ── Exporting ─────────────────────────────────────────────────────────────
@@ -157,9 +243,9 @@
         // A leading = + - @ would make a spreadsheet run the cell as a formula.
         const safe = v => String(v).replace(/^[=+\-@\t\r]/, "'$&");
         const cell = quote ? v => `"${safe(v).replace(/"/g, '""')}"` : v => safe(v).replace(/[\t\n]/g, ' ');
-        const lines = [['file', 'size', 'hash', 'error'].join(separator)];
+        const lines = [['file', 'size', 'hash', 'error', 'ms'].join(separator)];
         for (const r of results) {
-            lines.push([r.path, r.size, r.hash || '', r.error || ''].map(cell).join(separator));
+            lines.push([r.path, r.size, r.hash || '', r.error || '', r.ms.toFixed(1)].map(cell).join(separator));
         }
         return lines.join('\n') + '\n';
     }
@@ -222,6 +308,13 @@
         results.length = 0;
         pendingRows = [];
         skipped = 0;
+        found = 0;
+        scanning = 0;
+        scanMs = 0;
+        activeMs = 0;
+        activeSince = 0;
+        clearInterval(ticker);
+        zone.classList.remove('busy');
         rowsEl.textContent = '';
         render();
     });
